@@ -1,145 +1,3188 @@
-<!doctype html>
-
+<!DOCTYPE html>
+<html lang="uz">
 <head>
-
-    <title>Welcome to SanjarOz top Websites</title>
-
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HAYOT - Realistik 2D hayot simulyatori</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  #hayot-canvas { display: block; width: 100%; height: 100%; }
+  #splash {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: #0a0e14; color: #e8ecf2;
+    font-family: system-ui, sans-serif;
+    z-index: 10;
+    transition: opacity 0.4s;
+  }
+  #splash.hidden { opacity: 0; pointer-events: none; }
+  #splash h1 { font-size: 42px; letter-spacing: 4px; color: #ffd666; }
+  #splash p { margin-top: 12px; opacity: 0.7; font-size: 14px; }
+  #splash button {
+    margin-top: 28px;
+    padding: 12px 44px;
+    font-size: 16px;
+    background: #2a3548;
+    color: #fff;
+    border: 1px solid #4a5a74;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  #splash button:hover { background: #3a4a64; }
+</style>
 </head>
-
 <body>
+<div id="splash">
+  <h1>TheWorld</h1>
+  <p>Realistik 2D hayot simulyatori - Sanjar Ozodov tomonidan</p>
+  <p></p>
+  <button id="start-btn">Start</button>
+</div>
+<canvas id="hayot-canvas"></canvas>
 
-    <h1>SanjarOz Top Websites</h1>
+<script>
+// HAYOT - Realistik 2D hayot simulyatori (JS port)
+// Brauzer uchun - Vanilla JS, Canvas 2D, WebAudio
 
-    <ul>
+"use strict";
 
-        <li>
-            <a href="https://sanjar553.github.io/" target="_blank">
-                This site
-            </a>
-        </li>
+// ============================================================================
+// KONSTANTALAR
+// ============================================================================
+const TS = 32;
+const MW = 120;
+const MH = 90;
+const DT = 1.0 / 120.0;
 
-        <li>
-            <a href="https://sanjar553.github.io/mcsr" target="_blank">
-                Minecraft free trial alpha-beta 0 edition
-            </a>
-        </li>
+const T_GRASS = 0, T_ROAD = 1, T_SIDEWALK = 2, T_WATER = 3, T_SAND = 4,
+      T_WOOD = 5, T_WALL = 6, T_TREE = 7, T_TILE = 9, T_CARPET = 10, T_DOOR = 11;
 
-        <li>
-            <a href="https://sanjar553.github.io/publisher" target="_blank">
-                Text publisher
-            </a>
-        </li>
+const M_NONE = 0, M_CENTER_H = 1, M_CENTER_V = 2, M_ZEBRA_EW = 3, M_ZEBRA_NS = 4;
 
-        <li>
-            <a href="https://sanjar553.github.io/fastdownload" target="_blank">
-                Fast download test
-            </a>
-        </li>
+const K_BED = 0, K_SHOWER = 1, K_COUCH = 2, K_TV = 3, K_COUNTER = 4, K_SHELF = 5,
+      K_DESK = 6, K_TREADMILL = 7, K_BOOKSHELF = 8, K_TABLE = 9, K_PLANT = 10, K_BENCH = 11,
+      K_HBED = 12, K_WEIGHTS = 13, K_BAG = 14, K_SINK = 15, K_FRIDGE = 16, K_MYDESK = 17;
 
-        <li>
-            <a href="https://sanjar553.github.io/estmc" target="_blank">
-                estmc
-            </a>
-        </li>
+// Yordamchi funksiyalar
+function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+function clampI(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function angDiff(a, b) {
+  let d = (b - a) % (2 * Math.PI);
+  if (d > Math.PI) d -= 2 * Math.PI;
+  if (d < -Math.PI) d += 2 * Math.PI;
+  return d;
+}
+function smooth(e0, e1, x) {
+  const t = clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
 
-        <li>
-            <a href="https://sanjar553.github.io/etarsVI" target="_blank">
-                etars 6
-            </a>
-        </li>
+// RNG
+class RNG {
+  constructor(seed) { this.state = seed >>> 0; }
+  next() {
+    let x = this.state;
+    x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
+    this.state = x >>> 0;
+    return (this.state >>> 0) / 4294967296;
+  }
+  nextInt(n) { return Math.floor(this.next() * n); }
+  nextDouble() { return this.next(); }
+  nextBoolean() { return this.next() > 0.5; }
+}
 
-        <li>
-            <a href="https://sanjar553.github.io/android" target="_blank">
-               MS-DOS 6.21
-            </a>
-        </li>
+// Color - RGBA
+function shadeColor(r, g, b, f) {
+  return [clampI(r*f, 0, 255), clampI(g*f, 0, 255), clampI(b*f, 0, 255)];
+}
+function money(v) { return "$" + v.toFixed(2); }
+function clock(gm) {
+  // Ensure gm is in valid 0..1440 range
+  let total = Math.floor(gm);
+  total = ((total % 1440) + 1440) % 1440; // Normalize
+  const hh = String(Math.floor(total / 60)).padStart(2, '0');
+  const mm = String(total % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
 
-        <li>
-            <a href="https://sanjar553.github.io/systemtiny10" target="_blank">
-                Vau
-            </a>
-        </li>
+// Palitralar
+const GRASS_C = [], ROAD_C = [], SIDE_C = [], SAND_C = [], WOOD_C = [], WATER_C = [];
+for (let i = 0; i < 16; i++) {
+  GRASS_C[i] = [66+i, 132+i*2, 60+i/2];
+  ROAD_C[i] = [56+i/2, 58+i/2, 64+i/2];
+  SIDE_C[i] = [164+i, 164+i, 158+i];
+  SAND_C[i] = [212+i/2, 192+i/2, 138+i/2];
+  WOOD_C[i] = [150+i, 108+i, 66+i/2];
+  WATER_C[i] = [36+i/2, 98+i, 168+i];
+}
 
-        <li>
-            <a href="https://sanjar553.github.io/TerminCraft" target="_blank">
-                TerminCraft
-            </a>
-        </li>
+// ============================================================================
+// AUDIO (WebAudio API)
+// ============================================================================
+class AudioSys {
+  constructor(start) {
+    this.enabled = start;
+    this.rainVol = 0;
+    this.running = start;
+    this.ctx = null;
+    this.masterGain = null;
+    // Note: AudioContext creation is deferred to init() which must be
+    // called from a user gesture (click) to satisfy browser autoplay policies.
+  }
+  init() {
+    if (this.ctx) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AC();
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0.5;
+      this.masterGain.connect(this.ctx.destination);
+      this.enabled = true;
+    } catch(e) {
+      this.enabled = false;
+    }
+  }
+  tone(f0, f1, dur, vol, wave) {
+    if (!this.enabled || !this.ctx) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = wave === 1 ? 'square' : wave === 2 ? 'sawtooth' : 'sine';
+    const now = this.ctx.currentTime;
+    osc.frequency.setValueAtTime(f0, now);
+    osc.frequency.linearRampToValueAtTime(f1, now + dur);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + dur);
+  }
+  noise(dur, vol, lp) {
+    if (!this.enabled || !this.ctx) return;
+    const size = this.ctx.sampleRate * dur;
+    const buffer = this.ctx.createBuffer(1, size, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let y = 0;
+    for (let i = 0; i < size; i++) {
+      const n = Math.random() * 2 - 1;
+      y += (n - y) * lp;
+      const u = i / size;
+      data[i] = y * Math.exp(-5 * u) * vol;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const gain = this.ctx.createGain();
+    gain.gain.value = 1;
+    src.connect(gain);
+    gain.connect(this.masterGain);
+    src.start();
+  }
+  coin() { this.tone(880, 1320, 0.16, 0.22, 0); }
+  eat() { this.noise(0.12, 0.35, 0.3); this.tone(220, 160, 0.1, 0.12, 0); }
+  drink() { this.tone(300, 600, 0.12, 0.15, 0); this.tone(420, 700, 0.12, 0.12, 0); }
+  thud(v) { this.noise(0.09, clamp(v, 0.05, 0.6), 0.18); this.tone(110, 55, 0.12, clamp(v, 0.05, 0.5), 0); }
+  hurt() { this.tone(200, 90, 0.25, 0.3, 2); this.noise(0.15, 0.3, 0.3); }
+  click() { this.tone(600, 500, 0.05, 0.12, 1); }
+  buzz() { this.tone(150, 140, 0.2, 0.2, 1); }
+  horn(vol) { this.tone(420, 420, 0.35, vol, 1); this.tone(530, 530, 0.35, vol*0.8, 1); }
+  step(vol) { this.noise(0.045, vol, 0.25); }
+  thunder() { this.noise(1.6, 0.6, 0.04); this.tone(60, 35, 1.2, 0.3, 0); }
+  door() { this.noise(0.1, 0.3, 0.1); this.tone(180, 120, 0.1, 0.15, 0); }
+  kick() { this.noise(0.07, 0.35, 0.35); this.tone(160, 90, 0.08, 0.25, 0); }
+  bell() { this.tone(1040, 1040, 0.4, 0.15, 0); this.tone(1560, 1560, 0.3, 0.08, 0); }
+}
 
-        <li>
-            <a href="https://sanjar553.github.io/ta1" target="_blank">
-                ta v1
-            </a>
-        </li>
+// ============================================================================
+// MA'LUMOT TURLARI
+// ============================================================================
+const ACT = { SLEEP:0, SHOWER:1, TV:2, SINK:3, SHOP:4, CAFE:5, WORK:6, HOSPITAL:7, TREADMILL:8, WEIGHTS:9, BAG:10, READ:11, REST:12 };
 
-        <li>
-            <a href="https://sanjar553.github.io/etars" target="_blank">
-                etars 1
-            </a>
-        </li>
+const BType = {
+  HOME: { label:"Uy", open:0, close:24, roof:[158,84,70], floor:T_WOOD },
+  SHOP: { label:"Do'kon", open:7, close:23, roof:[60,112,172], floor:T_TILE },
+  CAFE: { label:"Kafe", open:8, close:23, roof:[196,112,52], floor:T_WOOD },
+  OFFICE: { label:"Ofis", open:8, close:20, roof:[92,102,118], floor:T_CARPET },
+  HOSPITAL: { label:"Kasalxona", open:0, close:24, roof:[222,226,232], floor:T_TILE },
+  GYM: { label:"Sport zal", open:6, close:23, roof:[70,142,92], floor:T_TILE },
+  LIBRARY: { label:"Kutubxona", open:9, close:20, roof:[122,82,142], floor:T_WOOD },
+};
 
-        <li>
-            <a href="https://sanjar553.github.io/etarsII" target="_blank">
-                etars 2
-            </a>
-        </li>
+const SHOP_ITEMS = [
+  { name:"Suv", letter:"S", price:1.0, hunger:0, thirst:35, energy:0, hygiene:0, happy:0, health:0, color:[80,160,255] },
+  { name:"Non", letter:"N", price:1.5, hunger:22, thirst:0, energy:0, hygiene:0, happy:1, health:0, color:[212,170,100] },
+  { name:"Olma", letter:"O", price:1.0, hunger:8, thirst:6, energy:2, hygiene:0, happy:2, health:1, color:[220,60,60] },
+  { name:"Burger", letter:"B", price:5.0, hunger:40, thirst:-5, energy:3, hygiene:-2, happy:6, health:0, color:[190,120,60] },
+  { name:"Gazli ichimlik", letter:"G", price:2.0, hunger:0, thirst:25, energy:6, hygiene:0, happy:4, health:-1, color:[170,60,200] },
+  { name:"Vitamin", letter:"V", price:8.0, hunger:0, thirst:0, energy:5, hygiene:0, happy:2, health:12, color:[240,200,50] },
+  { name:"Sovun", letter:"Z", price:3.0, hunger:0, thirst:0, energy:0, hygiene:30, happy:2, health:0, color:[120,220,200] },
+  { name:"Energetik", letter:"E", price:4.0, hunger:0, thirst:5, energy:28, hygiene:0, happy:0, health:-2, color:[60,220,90] },
+];
 
-        <li>
-            <a href="https://sanjar553.github.io/etarsIII" target="_blank">
-                etars 3
-            </a>
-        </li>
+const CAFE_ITEMS = [
+  { name:"Osh (palov)", letter:"P", price:8.0, hunger:60, thirst:-5, energy:5, hygiene:0, happy:8, health:1, color:[230,190,80] },
+  { name:"Somsa", letter:"S", price:2.5, hunger:25, thirst:0, energy:2, hygiene:0, happy:3, health:0, color:[200,140,70] },
+  { name:"Qahva", letter:"Q", price:3.0, hunger:0, thirst:8, energy:18, hygiene:0, happy:4, health:0, color:[110,70,40] },
+  { name:"Choy", letter:"C", price:2.0, hunger:0, thirst:15, energy:6, hygiene:0, happy:3, health:0, color:[160,120,60] },
+  { name:"Sendvich", letter:"W", price:6.0, hunger:35, thirst:0, energy:2, hygiene:0, happy:3, health:0, color:[220,200,150] },
+  { name:"Tort", letter:"T", price:5.0, hunger:20, thirst:0, energy:4, hygiene:0, happy:12, health:0, color:[240,150,190] },
+];
 
-        <li>
-            <a href="https://sanjar553.github.io/rktest" target="_blank">
-                Rocket test
-            </a>
-        </li>
+const NAMES = ["Aziz","Bobur","Dilnoza","Sardor","Malika","Jasur","Madina","Otabek","Zilola","Rustam","Nodira","Timur","Gulnora","Sherzod","Kamola","Anvar","Laylo","Davron","Sevara","Javohir","Feruza","Ulugbek","Mohira","Shaxzod","Lola","Akmal","Nigora","Farrux"];
+const LINES_DAY = ["Salom! Bugun ajoyib kun.","Osh juda mazali ekan.","Mashinalarga ehtiyot bo'ling!","Kechikib qoldim...","Ish ko'p, charchadim.","Kutubxonada yangi kitoblar bor.","Sport zalida mashq qilish foydali.","Do'konda non arzon ekan.","Salomatlik - eng katta boylik.","Parkdagi ko'l juda toza.","Yo'lni faqat zebradan o'ting!","Kafedagi somsa zo'r.","Bugun kayfiyatim a'lo."];
+const LINES_RAIN = ["Yomg'ir yog'yapti, ho'l bo'lib ketdim!","Yo'llar juda sirpanchiq, ehtiyot bo'ling.","Soyabon olmadim, xatoga yo'l qo'ydim.","Shamollab qolmang, issiq kiyining."];
+const LINES_NIGHT = ["Kech bo'lib qoldi, uyga ketyapman.","Tunda ko'chalar sokin ekan.","Yulduzlar chiroyli bugun.","Uxlash vaqti keldi..."];
 
-        <li>
-            <a href="https://sanjar553.github.io/2D-minecraft" target="_blank">
-                2D-minecraft
-            </a>
-        </li>
+// ============================================================================
+// JISM TURLARI
+// ============================================================================
+class Body {
+  constructor() {
+    this.x = 0; this.y = 0; this.vx = 0; this.vy = 0;
+    this.r = 8; this.mass = 1; this.damp = 3; this.rest = 0.3;
+    this.ang = 0; this.angVel = 0;
+    this.lastImpact = 0;
+    this.kind = 0;
+    this.inWater = false;
+    this.color = [128,128,128];
+  }
+  speed() { return Math.hypot(this.vx, this.vy); }
+}
 
-        <li>
-            <a href="https://sanjar553.github.io/demotrading-uzbek" target="_blank">
-                Trading-learn (language: uzbek)
-            </a>
-        </li>
+class Ragdoll {
+  constructor(cx, cy, face, ivx, ivy) {
+    this.N = 7;
+    this.x = new Float64Array(this.N);
+    this.y = new Float64Array(this.N);
+    this.px = new Float64Array(this.N);
+    this.py = new Float64Array(this.N);
+    this.C = [[0,1],[1,2],[1,3],[1,4],[2,5],[2,6],[0,2]];
+    this.L = [7,10,14,14,15,15,17];
+    this.S = [1,1,0.9,0.9,0.9,0.9,0.4];
+    this.vx = 0; this.vy = 0;
+    const lx = [12,4,-6,4,4,-18,-18], ly = [0,0,0,-12,12,-4,4];
+    const cs = Math.cos(face), sn = Math.sin(face);
+    for (let i = 0; i < this.N; i++) {
+      this.x[i] = cx + lx[i]*cs - ly[i]*sn;
+      this.y[i] = cy + lx[i]*sn + ly[i]*cs;
+      this.px[i] = this.x[i] - ivx*DT;
+      this.py[i] = this.y[i] - ivy*DT;
+    }
+    this.vx = ivx; this.vy = ivy;
+  }
+  cx() { return (this.x[1]+this.x[2])*0.5; }
+  cy() { return (this.y[1]+this.y[2])*0.5; }
+  translate(dx, dy) {
+    for (let i = 0; i < this.N; i++) { this.x[i]+=dx; this.y[i]+=dy; this.px[i]+=dx; this.py[i]+=dy; }
+  }
+  impulse(dvx, dvy) {
+    for (let i = 0; i < this.N; i++) { this.px[i] -= dvx*DT; this.py[i] -= dvy*DT; }
+  }
+  spread(a, b, min) {
+    const dx = this.x[b]-this.x[a], dy = this.y[b]-this.y[a];
+    const d = Math.sqrt(dx*dx+dy*dy);
+    if (d < min && d > 1e-6) {
+      const k = (min-d)/d*0.5;
+      this.x[a] -= dx*k; this.y[a] -= dy*k;
+      this.x[b] += dx*k; this.y[b] += dy*k;
+    }
+  }
+  step(w, mu, tmp, water) {
+    const fr = water ? 5.0 : 7.5*mu;
+    const damp = Math.exp(-fr*DT);
+    const ocx = this.cx(), ocy = this.cy();
+    for (let i = 0; i < this.N; i++) {
+      const vxi = (this.x[i]-this.px[i])*damp, vyi = (this.y[i]-this.py[i])*damp;
+      this.px[i] = this.x[i]; this.py[i] = this.y[i];
+      this.x[i] += vxi; this.y[i] += vyi;
+    }
+    for (let it = 0; it < 5; it++) {
+      for (let k = 0; k < this.C.length; k++) {
+        const a = this.C[k][0], b = this.C[k][1];
+        const dx = this.x[b]-this.x[a], dy = this.y[b]-this.y[a];
+        const d = Math.sqrt(dx*dx+dy*dy);
+        if (d < 1e-6) continue;
+        const diff = (d-this.L[k])/d*0.5*this.S[k];
+        this.x[a] += dx*diff; this.y[a] += dy*diff;
+        this.x[b] -= dx*diff; this.y[b] -= dy*diff;
+      }
+      this.spread(3,4,9);
+      this.spread(5,6,6);
+    }
+    for (let i = 0; i < this.N; i++) {
+      tmp.x = this.x[i]; tmp.y = this.y[i]; tmp.r = 3.5;
+      tmp.vx = this.x[i]-this.px[i]; tmp.vy = this.y[i]-this.py[i];
+      tmp.rest = 0.25;
+      w.collide(tmp);
+      this.x[i] = tmp.x; this.y[i] = tmp.y;
+      this.px[i] = tmp.x - tmp.vx; this.py[i] = tmp.y - tmp.vy;
+    }
+    this.vx = (this.cx()-ocx)/DT;
+    this.vy = (this.cy()-ocy)/DT;
+  }
+}
 
-        <li>
-            <a href="https://sanjar553.github.io/ta2" target="_blank">
-                ta v2
-            </a>
-        </li>
+class Human extends Body {
+  constructor() {
+    super();
+    this.r = 8; this.mass = 70; this.rest = 0.12; this.kind = 0; this.damp = 0;
+    this.name = "";
+    this.player = false;
+    this.skin = [240,190,140];
+    this.hair = [50,35,25];
+    this.shirt = [60,100,180];
+    this.pants = [40,45,70];
+    this.face = 0;
+    this.phase = 0;
+    this.health = 100;
+    this.desX = 0; this.desY = 0;
+    this.maxSpeed = 72;
+    this.sprint = false;
+    this.rag = null;
+    this.ragTime = 0;
+    this.dead = false;
+    this.deadTime = 0;
+    this.hitCd = 0;
+    this.stepSign = 1;
+    this.path = null;
+    this.pathIdx = 0;
+    this.wait = 0;
+    this.patience = 4;
+    this.stuckT = 0;
+    this.lastX = 0; this.lastY = 0;
+    this.speechTime = 0;
+    this.talkCd = 0;
+    this.fails = 0;
+    this.speech = null;
+    this.reckless = false;
+  }
+  walkStep(dt, mu, swim) {
+    let tx = this.desX, ty = this.desY;
+    if (swim) { tx *= 0.55; ty *= 0.55; }
+    let ax = (tx - this.vx)*14, ay = (ty - this.vy)*14;
+    const am = Math.hypot(ax, ay), amax = (swim ? 260 : 520)*mu;
+    if (am > amax) { ax *= amax/am; ay *= amax/am; }
+    this.vx += ax*dt; this.vy += ay*dt;
+    this.x += this.vx*dt; this.y += this.vy*dt;
+    const sp = Math.hypot(this.vx, this.vy);
+    if (Math.hypot(this.desX, this.desY) > 4) {
+      const target = Math.atan2(this.desY, this.desX);
+      this.face += angDiff(this.face, target)*(1-Math.exp(-16*dt));
+    }
+    this.phase += sp*dt*0.17;
+  }
+  knock(dvx, dvy, time) {
+    if (this.rag === null) this.rag = new Ragdoll(this.x, this.y, this.face, this.vx, this.vy);
+    this.rag.impulse(dvx, dvy);
+    this.ragTime = Math.max(this.ragTime, time);
+    this.desX = 0; this.desY = 0;
+  }
+  stepRagdoll(w, mu) {
+    const cx = this.rag.cx(), cy = this.rag.cy();
+    const sx = this.x - cx, sy = this.y - cy;
+    if (Math.abs(sx) > 1e-9 || Math.abs(sy) > 1e-9) this.rag.translate(sx, sy);
+    this.rag.impulse(this.vx - this.rag.vx, this.vy - this.rag.vy);
+    this.rag.step(w, mu, w.tmp, this.inWater);
+    this.x = this.rag.cx(); this.y = this.rag.cy();
+    this.vx = this.rag.vx; this.vy = this.rag.vy;
+  }
+  getUp() {
+    if (this.rag === null) return;
+    this.face = Math.atan2(this.rag.y[0]-this.rag.y[2], this.rag.x[0]-this.rag.x[2]);
+    this.x = this.rag.cx(); this.y = this.rag.cy();
+    this.vx = 0; this.vy = 0;
+    this.rag = null; this.ragTime = 0;
+  }
+}
 
-        <li>
-            <a href="https://sanjar553.github.io/etarsIV" target="_blank">
-                etars 4
-            </a>
-        </li>
+class Car {
+  constructor(x, y, axis, sign, lane, base, color) {
+    this.x = x; this.y = y;
+    this.axis = axis; this.sign = sign; this.lane = lane;
+    this.base = base; this.speed = base; this.color = color;
+    this.len = 58; this.wid = 26;
+    this.ang = axis === 0 ? (sign > 0 ? 0 : Math.PI) : (sign > 0 ? Math.PI/2 : -Math.PI/2);
+    this.cs = Math.cos(this.ang); this.sn = Math.sin(this.ang);
+    this.reckless = false; this.braking = false;
+    this.stuck = 0; this.ignore = 0; this.honkCd = 0; this.react = 0;
+  }
+}
 
-        <li>
-            <a href="https://sanjar553.github.io/car" target="_blank">
-                Car game
-            </a>
-        </li>
+class Pickup {
+  constructor(x, y, val) { this.x = x; this.y = y; this.t = 0; this.val = val; }
+}
 
-        <li>
-            <a href="https://sanjar553.github.io/etarsV" target="_blank">
-                etars v5
-            </a>
-        </li>
+class Particle {
+  constructor() {
+    this.x = 0; this.y = 0; this.vx = 0; this.vy = 0;
+    this.life = 0; this.max = 1; this.size = 1;
+    this.color = [255,255,255];
+    this.ring = false;
+  }
+}
 
-        <li>
-            <a href="https://sanjar553.github.io/hz" target="_blank">
-                HZ
-            </a>
-        </li>
+class Toast {
+  constructor(text) { this.text = text; this.life = 5; }
+}
 
-    </ul>
+class Activity {
+  constructor(name, total, rate, kind, tick, finish) {
+    this.name = name;
+    this.total = total;
+    this.rate = rate;
+    this.kind = kind;
+    this.tick = tick;
+    this.finish = finish;
+    this.elapsed = 0;
+    this.decay = 1;
+    this.rx = 0; this.ry = 0;
+    this.restore = false;
+  }
+}
 
+// ============================================================================
+// WORLD
+// ============================================================================
+class World {
+  constructor(seed) {
+    this.r = new RNG(seed);
+    this.t = new Int32Array(MW * MH);
+    this.mark = new Int32Array(MW * MH);
+    this.var = new Int32Array(MW * MH);
+    this.furnBlock = new Uint8Array(MW * MH);
+    this.buildings = [];
+    this.furn = [];
+    this.interacts = [];
+    this.lamps = [];
+    this.vroads = [10, 40, 70, 100];
+    this.hroads = [10, 40, 70];
+    this.tmp = new Body();
+    this.generate();
+    this.patchAll();
+  }
+  patchAll() {
+    for (const b of this.buildings) {
+      b.inside = (x, y) => x >= b.px && x < b.px + b.pw && y >= b.py && y < b.py + b.ph;
+      b.open = (hour) => hour >= b.type.open && hour < b.type.close;
+      b.cx = () => b.px + b.pw/2;
+      b.cy = () => b.py + b.ph/2;
+    }
+    for (const in_ of this.interacts) {
+      in_.dist = (px, py) => {
+        const cx = clamp(px, in_.f.x, in_.f.x + in_.f.w);
+        const cy = clamp(py, in_.f.y, in_.f.y + in_.f.h);
+        return Math.hypot(px - cx, py - cy);
+      };
+    }
+  }
+  isVRoadX(x) { for (const rx of this.vroads) if (x >= rx && x < rx+4) return true; return false; }
+  isHRoadY(y) { for (const ry of this.hroads) if (y >= ry && y < ry+4) return true; return false; }
+  inB(x, y) { return x >= 0 && y >= 0 && x < MW && y < MH; }
+  isRoadAt(x, y) { return this.inB(x,y) && this.t[y*MW+x] === T_ROAD; }
+  isWaterAt(x, y) { return this.inB(x,y) && this.t[y*MW+x] === T_WATER; }
+  tileAt(x, y) {
+    const tx = clampI(Math.floor(x/TS), 0, MW-1);
+    const ty = clampI(Math.floor(y/TS), 0, MH-1);
+    return this.t[ty*MW+tx];
+  }
+  idxOf(x, y) {
+    const tx = clampI(Math.floor(x/TS), 0, MW-1);
+    const ty = clampI(Math.floor(y/TS), 0, MH-1);
+    return ty*MW+tx;
+  }
+  buildingAt(x, y) {
+    for (const b of this.buildings) if (b.inside(x,y)) return b;
+    return null;
+  }
+  generate() {
+    for (let i = 0; i < this.t.length; i++) { this.t[i] = T_GRASS; this.var[i] = this.r.nextInt(256); }
+    for (const ry of this.hroads) for (let y = ry; y < ry+4; y++) for (let x = 0; x < MW; x++) this.t[y*MW+x] = T_ROAD;
+    for (const rx of this.vroads) for (let x = rx; x < rx+4; x++) for (let y = 0; y < MH; y++) this.t[y*MW+x] = T_ROAD;
+    for (const ry of this.hroads) for (let x = 0; x < MW; x++) if (!this.isVRoadX(x)) this.mark[(ry+2)*MW+x] = M_CENTER_H;
+    for (const rx of this.vroads) for (let y = 0; y < MH; y++) if (!this.isHRoadY(y)) this.mark[y*MW+rx+2] = M_CENTER_V;
+    for (const rx of this.vroads) for (const ry of this.hroads) {
+      for (let y = ry; y < ry+4; y++) { this.mark[y*MW+rx-2] = M_ZEBRA_NS; this.mark[y*MW+rx+5] = M_ZEBRA_NS; }
+      for (let x = rx; x < rx+4; x++) { this.mark[(ry-2)*MW+x] = M_ZEBRA_EW; this.mark[(ry+5)*MW+x] = M_ZEBRA_EW; }
+    }
+    const nt = this.t.slice();
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (this.t[y*MW+x] === T_GRASS && (this.isRoadAt(x+1,y) || this.isRoadAt(x-1,y) || this.isRoadAt(x,y+1) || this.isRoadAt(x,y-1)))
+        nt[y*MW+x] = T_SIDEWALK;
+    }
+    this.t.set(nt);
+
+    for (let y = 44; y < 70; y++) for (let x = 44; x < 70; x++) {
+      const dx = (x+0.5-57)/9.5, dy = (y+0.5-57)/6.5;
+      const d = dx*dx + dy*dy + 0.12*Math.sin(x*0.9)*Math.cos(y*1.1);
+      if (this.t[y*MW+x] !== T_GRASS) continue;
+      if (d < 1) this.t[y*MW+x] = T_WATER; else if (d < 1.55) this.t[y*MW+x] = T_SAND;
+    }
+
+    this.addBuilding(BType.HOME, 20, 18);
+    this.addBuilding(BType.SHOP, 50, 18);
+    this.addBuilding(BType.OFFICE, 80, 18);
+    this.addBuilding(BType.HOSPITAL, 20, 48);
+    this.addBuilding(BType.GYM, 80, 48);
+    this.addBuilding(BType.CAFE, 20, 76);
+    this.addBuilding(BType.LIBRARY, 80, 76);
+    for (const b of this.buildings) this.furnish(b);
+
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      const i = y*MW+x;
+      if (this.t[i] !== T_GRASS) continue;
+      let p = 0.012;
+      if (x < 9 || x >= 105 || y < 9) p = 0.26;
+      else if (x >= 44 && x < 70 && y >= 44 && y < 70) p = 0.05;
+      else if (x >= 44 && x < 70 && y >= 74) p = 0.004;
+      let near = false;
+      for (const b of this.buildings) {
+        if (x >= b.tx-2 && x < b.tx+b.tw+2 && y >= b.ty-2 && y < b.ty+b.th+2) near = true;
+        if (x >= b.tx+b.tw/2-3 && x <= b.tx+b.tw/2+3 && y >= b.ty+b.th) near = true;
+      }
+      if (near) continue;
+      if (this.r.nextDouble() < p) this.t[i] = T_TREE;
+    }
+
+    for (const ry of this.hroads) {
+      for (let x = 5; x < MW-2; x += 12) this.addLamp(x, ry-1);
+      for (let x = 11; x < MW-2; x += 12) this.addLamp(x, ry+4);
+    }
+    for (const rx of this.vroads) {
+      for (let y = 5; y < MH-2; y += 12) this.addLamp(rx-1, y);
+      for (let y = 11; y < MH-2; y += 12) this.addLamp(rx+4, y);
+    }
+    for (const b of this.buildings) {
+      this.addLamp(b.tx+5, b.ty+b.th+1);
+      this.addLamp(b.tx+9, b.ty+b.th+1);
+    }
+    const bench = [[49,51],[64,63],[53,65],[62,50],[50,61]];
+    for (const [bx, by] of bench) {
+      if (this.t[by*MW+bx] === T_GRASS || this.t[by*MW+bx] === T_SAND) {
+        const f = this.addFurn(bx, by, 2, 1, K_BENCH, [130,90,55]);
+        this.interacts.push({ b:null, f:f, act:ACT.REST, label:"Skameykada dam olish", teleport:false });
+      }
+    }
+  }
+  addLamp(tx, ty) {
+    if (!this.inB(tx, ty)) return;
+    const id = this.t[ty*MW+tx];
+    if (id === T_SIDEWALK || id === T_GRASS) this.lamps.push([tx*TS+TS/2, ty*TS+TS/2]);
+  }
+  addBuilding(type, tx, ty) {
+    const b = { type, tx, ty, tw:14, th:10, px:tx*TS, py:ty*TS, pw:14*TS, ph:10*TS, roofAlpha:1 };
+    this.buildings.push(b);
+    for (let y = 0; y < b.th; y++) for (let x = 0; x < b.tw; x++) {
+      const i = (ty+y)*MW+tx+x;
+      const edge = x===0 || y===0 || x===b.tw-1 || y===b.th-1;
+      this.t[i] = edge ? T_WALL : type.floor;
+      this.mark[i] = 0;
+    }
+    const dx = b.tw/2 - 1;
+    this.t[(ty+b.th-1)*MW+tx+dx] = T_DOOR;
+    this.t[(ty+b.th-1)*MW+tx+dx+1] = T_DOOR;
+    for (let k = 0; k < 2; k++) {
+      const x = tx+dx+k;
+      for (let y = ty+b.th; y < MH; y++) {
+        const i = y*MW+x;
+        if (this.t[i] === T_ROAD) break;
+        this.t[i] = T_SIDEWALK;
+      }
+    }
+    return b;
+  }
+  addFurn(tx, ty, tw, th, kind, color) {
+    const f = { x:tx*TS, y:ty*TS, w:tw*TS, h:th*TS, kind, color };
+    this.furn.push(f);
+    const x0 = Math.floor(f.x/TS), y0 = Math.floor(f.y/TS);
+    const x1 = Math.ceil((f.x+f.w)/TS)-1, y1 = Math.ceil((f.y+f.h)/TS)-1;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (this.inB(x,y)) this.furnBlock[y*MW+x] = 1;
+    return f;
+  }
+  act(b, f, a, label, teleport) {
+    this.interacts.push({ b, f, act:a, label, teleport });
+  }
+  furnish(b) {
+    const wood = [140,98,60], dark = [70,55,45], white = [235,238,240];
+    const addF = (rx, ry, rw, rh, kind, c) => this.addFurn(b.tx+rx, b.ty+ry, rw, rh, kind, c);
+    switch(b.type) {
+      case BType.HOME: {
+        const bed = addF(1,1,3,2,K_BED,[190,70,70]);
+        this.act(b, bed, ACT.SLEEP, "Uxlash", true);
+        addF(5,1,5,1,K_COUNTER,wood);
+        const sink = addF(10,1,1,1,K_SINK,white);
+        this.act(b, sink, ACT.SINK, "Suv ichish", false);
+        addF(11,1,2,1,K_FRIDGE,[210,215,220]);
+        const sh = addF(10,6,3,3,K_SHOWER,[200,225,235]);
+        this.act(b, sh, ACT.SHOWER, "Dush qabul qilish", false);
+        const couch = addF(3,6,3,1,K_COUCH,[70,90,140]);
+        this.act(b, couch, ACT.TV, "Televizor ko'rish", false);
+        addF(3,8,3,1,K_TV,dark);
+        addF(8,3,2,2,K_TABLE,wood);
+        addF(1,8,1,1,K_PLANT,[50,130,60]);
+        break;
+      }
+      case BType.SHOP: {
+        addF(1,1,12,1,K_SHELF,[150,110,70]);
+        addF(2,3,3,1,K_SHELF,[150,110,70]);
+        addF(2,5,3,1,K_SHELF,[150,110,70]);
+        addF(9,3,3,1,K_SHELF,[150,110,70]);
+        addF(9,5,3,1,K_SHELF,[150,110,70]);
+        const c = addF(9,7,4,1,K_COUNTER,[110,80,55]);
+        this.act(b, c, ACT.SHOP, "Do'kon: xarid qilish", false);
+        break;
+      }
+      case BType.CAFE: {
+        addF(2,1,6,1,K_SHELF,[120,85,60]);
+        const c = addF(2,2,6,1,K_COUNTER,[100,70,50]);
+        this.act(b, c, ACT.CAFE, "Kafe: buyurtma berish", false);
+        addF(9,2,2,2,K_TABLE,wood);
+        addF(2,5,2,2,K_TABLE,wood);
+        addF(9,6,2,2,K_TABLE,wood);
+        addF(12,1,1,1,K_PLANT,[50,130,60]);
+        addF(1,8,1,1,K_PLANT,[50,130,60]);
+        break;
+      }
+      case BType.OFFICE: {
+        addF(2,2,3,1,K_DESK,wood);
+        addF(6,2,3,1,K_DESK,wood);
+        addF(10,2,3,1,K_DESK,wood);
+        addF(2,5,3,1,K_DESK,wood);
+        const my = addF(10,5,3,1,K_MYDESK,[170,125,80]);
+        this.act(b, my, ACT.WORK, "Ishlash (maosh olish)", false);
+        addF(2,8,2,1,K_SHELF,[130,130,140]);
+        addF(12,8,1,1,K_PLANT,[50,130,60]);
+        addF(1,1,1,1,K_PLANT,[50,130,60]);
+        break;
+      }
+      case BType.HOSPITAL: {
+        addF(1,1,2,2,K_HBED,white);
+        addF(4,1,2,2,K_HBED,white);
+        addF(7,1,2,2,K_HBED,white);
+        addF(10,1,2,2,K_HBED,white);
+        const c = addF(1,5,4,1,K_COUNTER,[150,170,190]);
+        this.act(b, c, ACT.HOSPITAL, "Shifokor: davolanish", false);
+        addF(9,5,4,1,K_BENCH,[90,130,170]);
+        addF(12,8,1,1,K_PLANT,[50,130,60]);
+        addF(1,8,1,1,K_PLANT,[50,130,60]);
+        break;
+      }
+      case BType.GYM: {
+        const t1 = addF(1,2,2,2,K_TREADMILL,[50,55,65]);
+        this.act(b, t1, ACT.TREADMILL, "Yugurish yo'lakchasi", false);
+        const t2 = addF(4,2,2,2,K_TREADMILL,[50,55,65]);
+        this.act(b, t2, ACT.TREADMILL, "Yugurish yo'lakchasi", false);
+        const t3 = addF(7,2,2,2,K_TREADMILL,[50,55,65]);
+        this.act(b, t3, ACT.TREADMILL, "Yugurish yo'lakchasi", false);
+        const w = addF(10,2,3,2,K_WEIGHTS,[80,80,90]);
+        this.act(b, w, ACT.WEIGHTS, "Og'irlik ko'tarish", false);
+        const bag = addF(11,6,1,1,K_BAG,[170,40,40]);
+        this.act(b, bag, ACT.BAG, "Boks qopi mashqi", false);
+        addF(1,6,3,1,K_BENCH,[90,90,100]);
+        break;
+      }
+      case BType.LIBRARY: {
+        addF(1,1,12,1,K_BOOKSHELF,[110,75,50]);
+        addF(2,3,4,1,K_BOOKSHELF,[110,75,50]);
+        addF(8,3,4,1,K_BOOKSHELF,[110,75,50]);
+        addF(2,5,4,1,K_BOOKSHELF,[110,75,50]);
+        addF(8,5,4,1,K_BOOKSHELF,[110,75,50]);
+        const t1 = addF(2,7,3,1,K_TABLE,wood);
+        this.act(b, t1, ACT.READ, "Kitob o'qish", false);
+        const t2 = addF(9,7,3,1,K_TABLE,wood);
+        this.act(b, t2, ACT.READ, "Kitob o'qish", false);
+        addF(12,8,1,1,K_PLANT,[50,130,60]);
+        break;
+      }
+    }
+  }
+  circleRect(b, rx, ry, rw, rh, rest) {
+    const cx = clamp(b.x, rx, rx+rw), cy = clamp(b.y, ry, ry+rh);
+    const dx = b.x - cx, dy = b.y - cy, d2 = dx*dx + dy*dy;
+    if (d2 >= b.r*b.r) return false;
+    let nx, ny, pen;
+    if (d2 > 1e-9) {
+      const d = Math.sqrt(d2);
+      nx = dx/d; ny = dy/d; pen = b.r - d;
+    } else {
+      const l = b.x - rx, rr = rx + rw - b.x, tp = b.y - ry, bt = ry + rh - b.y;
+      const m = Math.min(Math.min(l, rr), Math.min(tp, bt));
+      if (m === l) { nx=-1; ny=0; pen=l+b.r; }
+      else if (m === rr) { nx=1; ny=0; pen=rr+b.r; }
+      else if (m === tp) { nx=0; ny=-1; pen=tp+b.r; }
+      else { nx=0; ny=1; pen=bt+b.r; }
+    }
+    b.x += nx*pen; b.y += ny*pen;
+    const vn = b.vx*nx + b.vy*ny;
+    if (vn < 0) {
+      b.vx -= (1+rest)*vn*nx;
+      b.vy -= (1+rest)*vn*ny;
+      b.lastImpact = Math.max(b.lastImpact, -vn);
+    }
+    return true;
+  }
+  collide(b) {
+    const rest = b.rest;
+    const maxX = MW*TS, maxY = MH*TS;
+    if (b.x < b.r) { b.x = b.r; if (b.vx < 0) b.vx = -b.vx*rest; }
+    if (b.y < b.r) { b.y = b.r; if (b.vy < 0) b.vy = -b.vy*rest; }
+    if (b.x > maxX - b.r) { b.x = maxX - b.r; if (b.vx > 0) b.vx = -b.vx*rest; }
+    if (b.y > maxY - b.r) { b.y = maxY - b.r; if (b.vy > 0) b.vy = -b.vy*rest; }
+    const x0 = Math.floor((b.x - b.r)/TS), x1 = Math.floor((b.x + b.r)/TS);
+    const y0 = Math.floor((b.y - b.r)/TS), y1 = Math.floor((b.y + b.r)/TS);
+    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+      if (!this.inB(tx, ty)) continue;
+      const id = this.t[ty*MW+tx];
+      if (id === T_WALL) this.circleRect(b, tx*TS, ty*TS, TS, TS, rest);
+      else if (id === T_TREE) this.circleRect(b, tx*TS+10, ty*TS+10, 12, 12, rest);
+    }
+    for (const f of this.furn) {
+      if (b.x + b.r < f.x || b.x - b.r > f.x + f.w || b.y + b.r < f.y || b.y - b.r > f.y + f.h) continue;
+      this.circleRect(b, f.x, f.y, f.w, f.h, rest);
+    }
+  }
+  mu(x, y, rain) {
+    const id = this.tileAt(x, y);
+    switch(id) {
+      case T_ROAD: case T_SIDEWALK: return 1.0 - 0.40*rain;
+      case T_GRASS: case T_TREE: return 1.0 - 0.28*rain;
+      case T_SAND: return 0.85 - 0.2*rain;
+      case T_WATER: return 0.5;
+      default: return 1.0;
+    }
+  }
+  npcWalk(x, y) {
+    if (!this.inB(x, y)) return false;
+    const id = this.t[y*MW+x];
+    if (id !== T_GRASS && id !== T_SIDEWALK && id !== T_SAND && id !== T_ROAD) return false;
+    return !this.furnBlock[y*MW+x];
+  }
+  tileCost(i) {
+    switch(this.t[i]) {
+      case T_ROAD: return 6;
+      case T_SIDEWALK: return 1;
+      case T_SAND: return 1.6;
+      default: return 1.5;
+    }
+  }
+  findPath(sx, sy, gx, gy) {
+    if (!this.npcWalk(sx,sy) || !this.npcWalk(gx,gy)) return null;
+    const n = MW*MH;
+    const g = new Float64Array(n).fill(1e18);
+    const par = new Int32Array(n).fill(-1);
+    const closed = new Uint8Array(n);
+    let pq = [];
+    const heur = (x, y) => {
+      const dx = Math.abs(x-gx), dy = Math.abs(y-gy);
+      return (dx+dy) - 0.586*Math.min(dx,dy);
+    };
+    g[sy*MW+sx] = 0;
+    pq.push([heur(sx,sy), sy*MW+sx]);
+    let expanded = 0;
+    const dx = [1,-1,0,0,1,1,-1,-1], dy = [0,0,1,-1,1,-1,1,-1];
+    while (pq.length > 0 && expanded < 7000) {
+      pq.sort((a,b) => a[0]-b[0]);
+      const [f, ci] = pq.shift();
+      if (closed[ci]) continue;
+      closed[ci] = 1;
+      expanded++;
+      if (ci === gy*MW+gx) {
+        const list = [];
+        for (let c = ci; c !== -1; c = par[c]) list.push(c);
+        return list.reverse();
+      }
+      const cx = ci % MW, cy = Math.floor(ci / MW);
+      for (let k = 0; k < 8; k++) {
+        const nx = cx + dx[k], ny = cy + dy[k];
+        if (!this.npcWalk(nx, ny)) continue;
+        if (k >= 4 && (!this.npcWalk(cx+dx[k], cy) || !this.npcWalk(cx, cy+dy[k]))) continue;
+        const ni = ny*MW+nx;
+        if (closed[ni]) continue;
+        const cost = g[ci] + this.tileCost(ni) * (k >= 4 ? 1.414 : 1.0);
+        if (cost < g[ni]) {
+          g[ni] = cost;
+          par[ni] = ci;
+          pq.push([cost + heur(nx, ny), ni]);
+        }
+      }
+    }
+    return null;
+  }
+}
+
+// ============================================================================
+// GAME
+// ============================================================================
+class Game {
+  constructor(audio) {
+    this.world = new World(20260612);
+    this.rnd = new RNG(12345);
+    this.audio = audio;
+    this.humans = [];
+    this.props = [];
+    this.cars = [];
+    this.pickups = [];
+    this.parts = [];
+    this.toasts = [];
+    this.bodyBuf = [];
+
+    this.hunger = 80; this.thirst = 80; this.energy = 90;
+    this.hygiene = 90; this.happy = 70; this.health = 100;
+    this.stamina = 100; this.fitness = 8; this.knowledge = 0;
+    this.money = 60; this.wet = 0;
+    this.exhausted = false; this.sick = false;
+    this.sickTime = 0;
+    this.inv = new Array(SHOP_ITEMS.length).fill(0);
+    this.lastDamage = "";
+
+    this.gameMin = 7*60+30;
+    this.day = 1;
+    this.timeScale = 1.5;
+    this.decayMul = 1;
+    this.rain = 0; this.rainTarget = 0; this.weatherTimer = 420;
+    this.lightningCd = 6; this.flash = 0; this.thunderDelay = -1;
+    this.cloudT = 0; this.storm = false;
+
+    this.act = null; this.menu = null;
+    this.paused = false; this.help = false; this.debug = false;
+    this.gameOver = false; this.lightOn = true; this.restartRequested = false;
+    this.acc = 0; this.time = 0; this.shake = 0; this.fps = 60;
+    this.impactCd = 0; this.kickCd = 0; this.hornCd = 0;
+    this.promptText = null; this.promptAction = null;
+    this.sinkCd = 0; this.lakeCd = 0;
+
+    this.camX = 0; this.camY = 0; this.zoom = 1.6; this.zoomTarget = 1.6;
+
+    this.keys = new Array(1024).fill(false);
+    this.pressedQ = [];
+
+    this.dropX = new Float64Array(500);
+    this.dropY = new Float64Array(500);
+    this.dropV = new Float64Array(500);
+    this.screenW = 1280; this.screenH = 720;
+
+    this.miniMap = null;
+
+    // Player
+    let home = null;
+    for (const b of this.world.buildings) if (b.type === BType.HOME) home = b;
+    this.player = this.makeHuman(true, "Siz");
+    this.player.x = (home.tx + 5.2)*TS;
+    this.player.y = (home.ty + 4.6)*TS;
+    this.player.face = Math.PI/2;
+    this.player.shirt = [214,84,60];
+    this.player.pants = [40,54,92];
+    this.humans.push(this.player);
+    for (let i = 0; i < 30; i++) this.spawnNpc(false);
+    this.spawnCars();
+    this.spawnProps();
+    for (let i = 0; i < 40; i++) this.spawnCoin();
+    for (let i = 0; i < this.dropX.length; i++) {
+      this.dropX[i] = this.rnd.nextDouble()*1600;
+      this.dropY[i] = this.rnd.nextDouble()*1000;
+      this.dropV[i] = 700 + this.rnd.nextDouble()*400;
+    }
+    this.buildMiniMap();
+    this.camX = this.player.x;
+    this.camY = this.player.y;
+    this.toast("Uyingizdasiz. Harakat: W A S D. Yordam: F1.");
+  }
+
+  makeHuman(isPlayer, name) {
+    const h = new Human();
+    h.player = isPlayer;
+    h.name = name;
+    const skins = [[255,219,172],[241,194,125],[224,172,105],[198,134,66],[141,85,36],[100,62,32]];
+    const hairs = [[25,20,18],[60,40,30],[100,66,40],[210,180,110],[150,150,150],[150,60,40]];
+    const shirts = [[60,100,180],[200,80,80],[90,160,90],[230,190,60],[140,90,170],[240,240,240],[50,50,55],[230,130,50],[70,170,180]];
+    const pants = [[40,45,70],[60,60,64],[120,100,70],[30,30,34],[70,90,120]];
+    h.skin = skins[this.rnd.nextInt(skins.length)];
+    h.hair = hairs[this.rnd.nextInt(hairs.length)];
+    h.shirt = shirts[this.rnd.nextInt(shirts.length)];
+    h.pants = pants[this.rnd.nextInt(pants.length)];
+    h.face = this.rnd.nextDouble()*Math.PI*2;
+    h.maxSpeed = 55 + this.rnd.nextDouble()*25;
+    h.reckless = this.rnd.nextDouble() < 0.08;
+    h.mass = 60 + this.rnd.nextDouble()*25;
+    return h;
+  }
+
+  randomOutdoor(sidewalkOnly) {
+    for (let k = 0; k < 400; k++) {
+      const x = this.rnd.nextInt(MW), y = this.rnd.nextInt(MH);
+      const id = this.world.t[y*MW+x];
+      const ok = id === T_SIDEWALK || (!sidewalkOnly && (id === T_GRASS || id === T_SAND));
+      if (ok && !this.world.furnBlock[y*MW+x]) return [x, y];
+    }
+    return [11, 9];
+  }
+
+  spawnNpc(awayFromPlayer) {
+    const h = this.makeHuman(false, NAMES[this.rnd.nextInt(NAMES.length)]);
+    for (let k = 0; k < 60; k++) {
+      const p = this.randomOutdoor(this.rnd.nextDouble() < 0.7);
+      h.x = p[0]*TS + TS/2; h.y = p[1]*TS + TS/2;
+      if (!awayFromPlayer || Math.hypot(h.x-this.player.x, h.y-this.player.y) > 420) break;
+    }
+    h.wait = this.rnd.nextDouble()*3;
+    this.humans.push(h);
+  }
+
+  spawnCoin() {
+    const p = this.randomOutdoor(this.rnd.nextDouble() < 0.6);
+    const vals = [1,1,1,2,2,5];
+    this.pickups.push(new Pickup(p[0]*TS+8+this.rnd.nextDouble()*16, p[1]*TS+8+this.rnd.nextDouble()*16, vals[this.rnd.nextInt(vals.length)]));
+  }
+
+  spawnCars() {
+    const cc = [[200,40,40],[40,90,200],[230,230,230],[30,30,34],[240,190,40],[60,160,90],[150,150,160],[220,120,40]];
+    const W = MW*TS, H = MH*TS;
+    for (const ry of this.world.hroads) {
+      for (const dir of [0,1]) {
+        const sign = dir === 0 ? 1 : -1;
+        const lane = dir === 0 ? (ry+3)*TS : (ry+1)*TS;
+        const sp = 140 + this.rnd.nextDouble()*70;
+        for (let k = 0; k < 3; k++) {
+          const x = (k+0.15+this.rnd.nextDouble()*0.6)*(W/3);
+          const c = new Car(x, lane, 0, sign, lane, sp*(0.92+this.rnd.nextDouble()*0.16), cc[this.rnd.nextInt(cc.length)]);
+          c.reckless = this.rnd.nextDouble() < 0.10; c.react = 90 + this.rnd.nextDouble()*120;
+          this.cars.push(c);
+        }
+      }
+    }
+    for (const rx of this.world.vroads) {
+      for (const dir of [0,1]) {
+        const sign = dir === 0 ? 1 : -1;
+        const lane = dir === 0 ? (rx+1)*TS : (rx+3)*TS;
+        const sp = 140 + this.rnd.nextDouble()*70;
+        for (let k = 0; k < 2; k++) {
+          const y = (k+0.15+this.rnd.nextDouble()*0.6)*(H/2);
+          const c = new Car(lane, y, 1, sign, lane, sp*(0.92+this.rnd.nextDouble()*0.16), cc[this.rnd.nextInt(cc.length)]);
+          c.reckless = this.rnd.nextDouble() < 0.10; c.react = 90 + this.rnd.nextDouble()*120;
+          this.cars.push(c);
+        }
+      }
+    }
+  }
+
+  spotFree(x, y, r) {
+    const tx = Math.floor(x/TS), ty = Math.floor(y/TS);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = tx+dx, ny = ty+dy;
+      if (!this.world.inB(nx, ny)) return false;
+      const id = this.world.t[ny*MW+nx];
+      if (id === T_WALL || id === T_TREE || id === T_WATER) return false;
+      if (this.world.furnBlock[ny*MW+nx]) return false;
+    }
+    return true;
+  }
+
+  addProp(kind, x, y) {
+    const b = new Body();
+    b.kind = kind; b.x = x; b.y = y;
+    if (kind === 1) { b.r = 11; b.mass = 35; b.damp = 4.6; b.rest = 0.22; b.color = [176,128,72]; }
+    else if (kind === 2) {
+      b.r = 10; b.mass = 28; b.damp = 2.4; b.rest = 0.35;
+      const bc = [[190,50,50],[50,100,190],[60,150,80],[220,150,40]];
+      b.color = bc[this.rnd.nextInt(bc.length)];
+    }
+    else { b.r = 6; b.mass = 4; b.damp = 0.75; b.rest = 0.82; b.color = [255,255,255]; }
+    b.ang = this.rnd.nextDouble()*6.28;
+    this.props.push(b);
+    return b;
+  }
+
+  spawnProps() {
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
+      const x = 48*TS + i*25 + this.rnd.nextDouble()*3, y = 78*TS + j*25 + this.rnd.nextDouble()*3;
+      if (this.spotFree(x, y, 11)) this.addProp(1, x, y);
+    }
+    for (let i = 0; i < 6; i++) {
+      const x = (58+i*1.2)*TS, y = (81+(i%2)*1.4)*TS;
+      if (this.spotFree(x, y, 10)) this.addProp(2, x, y);
+    }
+    const balls = [[46,46],[67,66],[30,31],[88,61],[58,84],[52,33],[88,33],[30,61]];
+    for (const [bx, by] of balls) {
+      const x = bx*TS, y = by*TS;
+      if (this.spotFree(x, y, 6)) this.addProp(3, x, y);
+    }
+    for (let i = 0; i < 10; i++) {
+      const p = this.randomOutdoor(false);
+      const x = p[0]*TS+16, y = p[1]*TS+16;
+      if (this.spotFree(x, y, 11)) this.addProp(this.rnd.nextBoolean() ? 1 : 2, x, y);
+    }
+  }
+
+  buildMiniMap() {
+    this.miniMap = document.createElement('canvas');
+    this.miniMap.width = MW;
+    this.miniMap.height = MH;
+    const ctx = this.miniMap.getContext('2d');
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      const id = this.world.t[y*MW+x];
+      let c;
+      switch(id) {
+        case T_ROAD: c = [70,72,80]; break;
+        case T_SIDEWALK: c = [160,160,155]; break;
+        case T_WATER: c = [50,110,190]; break;
+        case T_SAND: c = [214,194,140]; break;
+        case T_TREE: c = [30,90,40]; break;
+        case T_GRASS: c = [70,140,66]; break;
+        default: c = [120,90,80];
+      }
+      ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+      ctx.fillRect(x, y, 1, 1);
+    }
+    for (const b of this.world.buildings) {
+      for (let y = 0; y < b.th; y++) for (let x = 0; x < b.tw; x++) {
+        ctx.fillStyle = `rgb(${b.type.roof[0]},${b.type.roof[1]},${b.type.roof[2]})`;
+        ctx.fillRect(b.tx+x, b.ty+y, 1, 1);
+      }
+    }
+  }
+
+  keyDown(code) {
+    if (code < 0 || code >= this.keys.length) return;
+    if (!this.keys[code]) this.pressedQ.push(code);
+    this.keys[code] = true;
+  }
+  keyUp(code) { if (code >= 0 && code < this.keys.length) this.keys[code] = false; }
+  clearKeys() { this.keys.fill(false); }
+  down(code) { return this.keys[code]; }
+  zoomBy(d) { this.zoomTarget = clamp(this.zoomTarget + d, 0.6, 3.2); }
+
+  processPresses() {
+    const q = this.pressedQ.slice();
+    this.pressedQ.length = 0;
+    for (const k of q) this.press(k);
+  }
+
+  press(k) {
+    if (this.gameOver) { if (k === 82) this.restartRequested = true; return; }
+    switch(k) {
+      case 80: this.paused = !this.paused; return;
+      case 112: this.help = !this.help; return;
+      case 114: this.debug = !this.debug; return;
+      case 77: this.audio.enabled = !this.audio.enabled; this.toast(this.audio.enabled ? "Ovoz yoqildi" : "Ovoz o'chirildi"); return;
+      case 76: this.lightOn = !this.lightOn; this.audio.click(); return;
+      case 116: this.save(); this.toast("(F5 o'rniga saqladi)"); return;
+      case 120: this.load(); this.toast("(F9 o'rniga yukladi)"); return;
+      case 27:
+        if (this.menu !== null) this.menu = null;
+        else if (this.act !== null) this.cancelActivity();
+        else if (this.help) this.help = false;
+        else this.paused = !this.paused;
+        return;
+      default: break;
+    }
+    if (this.paused) return;
+    switch(k) {
+      case 61: case 107: this.zoomBy(0.15); break;
+      case 45: case 109: this.zoomBy(-0.15); break;
+      case 69:
+        if (this.menu !== null) this.menu = null;
+        else if (this.act !== null) this.cancelActivity();
+        else if (this.promptAction !== null) this.promptAction();
+        break;
+      case 32: if (this.act !== null) this.cancelActivity(); break;
+      case 70: this.kick(); break;
+      default:
+        if (k >= 49 && k <= 57) {
+          const idx = k - 49;
+          if (this.menu !== null) {
+            if (idx < this.menu.entries.length) this.menu.entries[idx].run();
+          } else if (this.act === null) {
+            this.useItem(idx);
+          }
+        }
+    }
+  }
+
+  toast(s) {
+    this.toasts.push(new Toast(s));
+    while (this.toasts.length > 6) this.toasts.shift();
+  }
+
+  hour() {
+    // gameMin is in minutes; clamp to valid 0..1440 range
+    let g = this.gameMin;
+    while (g >= 1440) g -= 1440;
+    while (g < 0) g += 1440;
+    this.gameMin = g;
+    return g / 60.0;
+  }
+
+  update(realDt) {
+    realDt = Math.min(realDt, 0.05);
+    this.time += realDt;
+    this.fps = lerp(this.fps, 1.0/Math.max(realDt, 1e-4), 0.05);
+    this.processPresses();
+    if (this.paused || this.gameOver) {
+      this.updateCamera(realDt);
+      return;
+    }
+    this.acc += realDt;
+    let n = 0;
+    while (this.acc >= DT && n < 10) { this.step(DT); this.acc -= DT; n++; }
+    if (n === 10) this.acc = 0;
+    this.frame(realDt);
+  }
+
+  step(dt) {
+    this.bodyBuf.length = 0;
+    for (const h of this.humans) this.bodyBuf.push(h);
+    for (const p of this.props) this.bodyBuf.push(p);
+    this.controlPlayer();
+    for (const c of this.cars) this.updateCar(c, dt);
+
+    const rainNow = this.rain;
+    for (const h of this.humans) {
+      h.inWater = this.world.tileAt(h.x, h.y) === T_WATER;
+      const mu = this.world.mu(h.x, h.y, rainNow);
+      if (h.rag !== null) h.stepRagdoll(this.world, mu);
+      else if (!h.dead) h.walkStep(dt, mu, h.inWater);
+    }
+    for (const b of this.props) {
+      b.inWater = this.world.tileAt(b.x, b.y) === T_WATER;
+      const mu = this.world.mu(b.x, b.y, rainNow);
+      let damp = b.damp * (0.65 + 0.35*mu);
+      if (b.inWater) damp = 4.5;
+      const f = Math.exp(-damp*dt);
+      b.vx *= f; b.vy *= f;
+      b.x += b.vx*dt; b.y += b.vy*dt;
+      const sp = b.speed();
+      if (b.kind === 3 || b.kind === 2) {
+        const dir = b.vx >= 0 ? 1 : -1;
+        b.ang += dir * sp * dt / b.r;
+      } else {
+        b.ang += b.angVel*dt;
+        b.angVel *= Math.exp(-2.5*dt);
+      }
+      if (sp < 1.5) { b.vx = 0; b.vy = 0; }
+    }
+
+    const n = this.bodyBuf.length;
+    for (let i = 0; i < n; i++) {
+      const a = this.bodyBuf[i];
+      for (let j = i+1; j < n; j++) {
+        const b = this.bodyBuf[j];
+        const dx = b.x-a.x, dy = b.y-a.y, rr = a.r+b.r;
+        if (Math.abs(dx) > rr || Math.abs(dy) > rr) continue;
+        const d2 = dx*dx+dy*dy;
+        if (d2 >= rr*rr) continue;
+        const d = Math.sqrt(d2);
+        let nx, ny;
+        if (d < 1e-6) { nx=1; ny=0; } else { nx=dx/d; ny=dy/d; }
+        const pen = rr - d;
+        const ima = 1/a.mass, imb = 1/b.mass, sum = ima+imb;
+        a.x -= nx*pen*ima/sum; a.y -= ny*pen*ima/sum;
+        b.x += nx*pen*imb/sum; b.y += ny*pen*imb/sum;
+        const vn = (b.vx-a.vx)*nx + (b.vy-a.vy)*ny;
+        if (vn < 0) {
+          const e = (a.rest+b.rest)*0.5;
+          const jj = -(1+e)*vn/sum;
+          a.vx -= jj*ima*nx; a.vy -= jj*ima*ny;
+          b.vx += jj*imb*nx; b.vy += jj*imb*ny;
+          this.bodyImpact(a, b, -vn);
+        }
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const b = this.bodyBuf[i];
+      b.lastImpact = 0;
+      this.world.collide(b);
+      if (b instanceof Human && b.lastImpact > 260 && b.hitCd <= 0 && !b.dead) {
+        b.hitCd = 0.5;
+        this.hurt(b, (b.lastImpact-260)*0.06, "Qattiq urilish");
+      }
+    }
+    for (const c of this.cars) {
+      for (const b of this.bodyBuf) {
+        if (Math.abs(b.x-c.x) > c.len || Math.abs(b.y-c.y) > c.len) continue;
+        this.carVsBody(c, b);
+      }
+    }
+    this.impactCd -= dt;
+    for (const h of this.humans) if (h.hitCd > 0) h.hitCd -= dt;
+  }
+
+  controlPlayer() {
+    const p = this.player;
+    p.sprint = false;
+    if (p.rag !== null || p.dead || this.act !== null || this.menu !== null || this.gameOver) {
+      p.desX = 0; p.desY = 0; return;
+    }
+    let ix = (this.down(68)||this.down(39) ? 1 : 0) - (this.down(65)||this.down(37) ? 1 : 0);
+    let iy = (this.down(83)||this.down(40) ? 1 : 0) - (this.down(87)||this.down(38) ? 1 : 0);
+    let len = Math.hypot(ix, iy);
+    const moving = len > 0;
+    if (moving) { ix /= len; iy /= len; }
+    const wantSprint = moving && this.down(16) && !this.exhausted && this.stamina > 0;
+    let fat = 0.55 + 0.45*clamp(this.energy/50.0, 0, 1);
+    if (this.sick) fat *= 0.85;
+    if (this.hunger < 10 || this.thirst < 10) fat *= 0.8;
+    const walk = 78*fat;
+    const sprintSpeed = (150 + this.fitness*0.8)*fat;
+    const sp = wantSprint ? sprintSpeed : walk;
+    p.desX = ix*sp; p.desY = iy*sp;
+    p.sprint = wantSprint;
+  }
+
+  bodyImpact(a, b, v) {
+    if (v > 70 && this.impactCd <= 0) {
+      this.audio.thud(v/600.0);
+      this.impactCd = 0.06;
+    }
+    let h = null, o = null;
+    if (a instanceof Human && !(b instanceof Human)) { h = a; o = b; }
+    else if (b instanceof Human && !(a instanceof Human)) { h = b; o = a; }
+    if (o !== null && o.kind !== 3 && v > 40) o.angVel += (this.rnd.nextDouble()-0.5)*v*0.03;
+    if (h !== null && o !== null && o.mass >= 20 && v > 170 && h.hitCd <= 0 && !h.dead) {
+      h.hitCd = 0.5;
+      this.hurt(h, (v-170)*0.09, "Og'ir jism urdi");
+      if (v > 250) h.knock(o.vx*0.3, o.vy*0.3, 1.6+v*0.004);
+    }
+  }
+
+  hurt(h, dmg, reason) {
+    if (dmg <= 0) return;
+    if (h === this.player) {
+      this.health -= dmg;
+      this.lastDamage = reason;
+      this.shake = Math.max(this.shake, Math.min(14, dmg*0.5));
+      this.audio.hurt();
+      if (dmg > 3) this.toast(reason + "! -" + Math.floor(dmg) + " salomatlik");
+      this.burst(h.x, h.y, 8, [255,230,120], 90, 0.4);
+    } else {
+      h.health -= dmg;
+      this.burst(h.x, h.y, 5, [255,230,120], 70, 0.35);
+      if (h.health <= 0 && !h.dead) {
+        h.dead = true; h.deadTime = 0;
+        if (h.rag === null) h.knock(0, 0, 99999);
+        h.ragTime = 99999;
+      }
+    }
+  }
+
+  updateCar(c, dt) {
+    const look = 40 + c.speed*0.6;
+    let limit = c.base*(1-0.18*this.rain);
+    if (c.ignore > 0) c.ignore -= dt;
+    const decel = 300*(1-0.5*this.rain);
+    let humanBlock = false;
+    for (const o of this.cars) {
+      if (o === c || c.ignore > 0) continue;
+      const dx = o.x-c.x, dy = o.y-c.y;
+      if (Math.abs(dx) > 240 || Math.abs(dy) > 240) continue;
+      const f = dx*c.cs + dy*c.sn, l = -dx*c.sn + dy*c.cs;
+      if (f > 0 && f < look + c.len + 30 && Math.abs(l) < 24) {
+        const gap = f - c.len;
+        const allowed = gap < 12 ? 0 : o.speed*0.95 + (gap-12)*1.2;
+        if (allowed < limit) limit = allowed;
+      }
+    }
+    for (const b of this.bodyBuf) {
+      if (c.ignore > 0 && b.kind !== 0) continue;
+      if (b.kind === 0 && c.reckless) continue;
+      const dx = b.x-c.x, dy = b.y-c.y;
+      if (Math.abs(dx) > 280 || Math.abs(dy) > 280) continue;
+      const f = dx*c.cs + dy*c.sn, l = -dx*c.sn + dy*c.cs;
+      if (f <= 0 || Math.abs(l) > 17 + b.r) continue;
+      const gap = f - c.len/2 - b.r;
+      if (gap > c.react + (b.kind === 0 ? 0 : 40)) continue;
+      const allowed = gap <= 6 ? 0 : Math.sqrt(2*decel*(gap-6))*0.92;
+      if (allowed < limit) { limit = allowed; if (b.kind === 0) humanBlock = true; }
+    }
+    if (c.speed < limit) c.speed = Math.min(limit, c.speed + 150*dt);
+    else c.speed = Math.max(limit, c.speed - (limit < 1 ? 420 : 300)*(1-0.45*this.rain)*dt);
+    c.braking = c.speed > limit + 4 || limit < 5;
+    if (c.speed < 2 && limit < 1) c.stuck += dt; else c.stuck = 0;
+    if (c.stuck > 6) { c.ignore = 4; c.stuck = 0; }
+    c.honkCd -= dt;
+    if (humanBlock && c.speed < 40 && c.honkCd <= 0) {
+      c.honkCd = 3 + this.rnd.nextDouble()*3;
+      const d = Math.hypot(c.x-this.player.x, c.y-this.player.y);
+      if (d < 500) this.audio.horn(0.18*(1-d/500));
+    }
+    c.x += c.cs*c.speed*dt;
+    c.y += c.sn*c.speed*dt;
+    const W = MW*TS, H = MH*TS;
+    if (c.axis === 0) {
+      c.y = c.lane;
+      if (c.x > W+100) c.x = -100; else if (c.x < -100) c.x = W+100;
+    } else {
+      c.x = c.lane;
+      if (c.y > H+100) c.y = -100; else if (c.y < -100) c.y = H+100;
+    }
+  }
+
+  carVsBody(c, b) {
+    const dx = b.x-c.x, dy = b.y-c.y;
+    const lx = dx*c.cs + dy*c.sn, ly = -dx*c.sn + dy*c.cs;
+    const hl = c.len/2, hw = c.wid/2;
+    const cx = clamp(lx, -hl, hl), cy = clamp(ly, -hw, hw);
+    const ex = lx-cx, ey = ly-cy, d2 = ex*ex+ey*ey;
+    if (d2 >= b.r*b.r) return;
+    let nlx, nly, pen;
+    if (d2 > 1e-9) {
+      const d = Math.sqrt(d2);
+      nlx = ex/d; nly = ey/d; pen = b.r - d;
+    } else {
+      const pl = hl - Math.abs(lx), pw = hw - Math.abs(ly);
+      if (pl < pw) { nlx = lx >= 0 ? 1 : -1; nly = 0; pen = pl + b.r; }
+      else { nlx = 0; nly = ly >= 0 ? 1 : -1; pen = pw + b.r; }
+    }
+    const nx = nlx*c.cs - nly*c.sn, ny = nlx*c.sn + nly*c.cs;
+    b.x += nx*pen; b.y += ny*pen;
+    const cvx = c.cs*c.speed, cvy = c.sn*c.speed;
+    const vn = (b.vx-cvx)*nx + (b.vy-cvy)*ny;
+    if (vn >= 0) return;
+    const carMass = 1300;
+    const e = b.kind === 3 ? 0.8 : 0.25;
+    const j = -(1+e)*vn/(1/b.mass + 1/carMass);
+    b.vx += j/b.mass*nx; b.vy += j/b.mass*ny;
+    c.speed = Math.max(0, c.speed - j/carMass*(nx*c.cs + ny*c.sn));
+    const imp = -vn;
+    if (b instanceof Human) {
+      if (imp > 75 && b.hitCd <= 0 && !b.dead) {
+        const dmg = clamp((imp-55)*0.32, 3, 95)*(1 - this.fitness*0.003);
+        b.hitCd = 0.7;
+        b.knock(0, 0, 2.4 + imp*0.012);
+        this.hurt(b, dmg, "Mashina urdi");
+        this.burst(b.x, b.y, 14, [210,210,210], 120, 0.6);
+        const d = Math.hypot(c.x-this.player.x, c.y-this.player.y);
+        if (d < 500) this.audio.horn(0.2*(1-d/500));
+        if (b === this.player) this.shake = Math.max(this.shake, 16);
+      }
+    } else if (imp > 60) {
+      this.audio.thud(imp/500.0);
+      b.angVel += (this.rnd.nextDouble()-0.5)*imp*0.05;
+    }
+  }
+
+  frame(dt) {
+    let gm;
+    if (this.act !== null) {
+      const st = Math.min(this.act.rate*dt, this.act.total - this.act.elapsed);
+      this.act.elapsed += st;
+      this.act.tick(st);
+      gm = st;
+      this.decayMul = this.act.decay;
+      if (this.act.kind === 2 && (this.energy < 3 || this.thirst < 2)) {
+        this.toast("Kuchingiz tugadi, mashq to'xtadi.");
+        this.finishActivity(false);
+      } else if (this.act !== null && this.act.elapsed >= this.act.total - 1e-9) {
+        this.finishActivity(true);
+      }
+    } else {
+      gm = dt * this.timeScale;
+      this.decayMul = 1;
+    }
+    this.advanceTime(gm);
+    this.updateWeather(dt, gm);
+    this.updateStats(dt);
+    this.updateNpcs(dt);
+    for (const h of this.humans) {
+      if (h.rag !== null && !h.dead) {
+        h.ragTime -= dt;
+        if (h.ragTime <= 0 && h.speed() < 25) h.getUp();
+      }
+      if (h.talkCd > 0) h.talkCd -= dt;
+      if (h.speechTime > 0) h.speechTime -= dt;
+    }
+    this.updatePickups(dt);
+    this.updateParticles(dt);
+    for (const b of this.world.buildings) {
+      const target = b.inside(this.player.x, this.player.y) ? 0 : 1;
+      b.roofAlpha += (target - b.roofAlpha)*(1-Math.exp(-8*dt));
+    }
+    this.updateCamera(dt);
+    this.kickCd -= dt; this.sinkCd -= dt; this.lakeCd -= dt;
+    for (let i = this.toasts.length-1; i >= 0; i--) {
+      this.toasts[i].life -= dt;
+      if (this.toasts[i].life <= 0) this.toasts.splice(i, 1);
+    }
+    this.findPrompt();
+    const inside = this.world.buildingAt(this.player.x, this.player.y) !== null;
+    this.audio.rainVol = this.rain*(inside ? 0.25 : 0.8);
+    const sv = Math.sin(this.player.phase);
+    const psp = this.player.speed();
+    if (this.player.stepSign * sv < 0 && psp > 25 && this.player.rag === null) {
+      this.audio.step(this.player.sprint ? 0.12 : 0.07);
+      if (this.player.sprint && this.rnd.nextDouble() < 0.5) this.dust(this.player.x, this.player.y);
+    }
+    this.player.stepSign = sv >= 0 ? 1 : -1;
+    if (psp > 150 && this.world.tileAt(this.player.x, this.player.y) === T_WATER) this.dust(this.player.x, this.player.y);
+  }
+
+  updateCamera(dt) {
+    this.camX += (this.player.x - this.camX)*(1-Math.exp(-7*dt));
+    this.camY += (this.player.y - this.camY)*(1-Math.exp(-7*dt));
+    this.zoom += (this.zoomTarget - this.zoom)*(1-Math.exp(-8*dt));
+    this.shake = Math.max(0, this.shake - dt*30);
+  }
+
+  advanceTime(gm) {
+    this.gameMin += gm;
+    while (this.gameMin >= 1440) {
+      this.gameMin -= 1440;
+      this.day++;
+      for (let i = 0; i < 6; i++) this.spawnCoin();
+      this.toast("Yangi kun boshlandi: " + this.day + "-kun");
+    }
+    // Final safety clamp in case of extreme dt
+    if (this.gameMin >= 1440) this.gameMin = this.gameMin % 1440;
+    if (this.gameMin < 0) this.gameMin = 0;
+    const m = this.decayMul;
+    const sleeping = this.act !== null && this.act.kind === 0;
+    this.hunger -= 0.05*gm*m;
+    this.thirst -= 0.075*gm*m;
+    if (!sleeping) this.energy -= 0.055*gm*m;
+    this.hygiene -= 0.025*gm*m;
+    const avg = (this.hunger + this.thirst + this.energy + this.hygiene)/4.0;
+    let target = 0.62*avg + 22;
+    if (this.health < 40) target -= 15;
+    if (this.sick) target -= 15;
+    if (this.wet > 0.6) target -= 8;
+    this.happy += (target - this.happy)*Math.min(1, 0.004*gm);
+    if (this.hunger <= 0 || this.thirst <= 0) { this.health -= 0.06*gm; this.lastDamage = this.hunger <= 0 ? "Ochlik" : "Suvsizlik"; }
+    if (this.sick) { this.health -= 0.02*gm; this.energy -= 0.02*gm; this.lastDamage = "Kasallik"; this.sickTime += gm; }
+    if (this.hygiene < 8) this.health -= 0.01*gm;
+    if (this.hunger > 30 && this.thirst > 30 && this.energy > 15 && !this.sick) this.health += 0.012*gm*(0.6 + this.fitness/100.0);
+    if (!this.sick && this.wet > 0.7 && this.rnd.nextDouble() < 0.0006*gm*(1.3 - this.health/120.0)) {
+      this.sick = true; this.sickTime = 0;
+      this.toast("Siz shamollab qoldingiz! Dam oling yoki vitamin iching.");
+    }
+    if (this.sick && this.sickTime > 600 && this.health > 55 && this.hygiene > 25) {
+      this.sick = false;
+      this.toast("Kasallikdan tuzaldingiz.");
+    }
+    this.clampStats();
+  }
+
+  clampStats() {
+    this.hunger = clamp(this.hunger, 0, 100);
+    this.thirst = clamp(this.thirst, 0, 100);
+    this.energy = clamp(this.energy, 0, 100);
+    this.hygiene = clamp(this.hygiene, 0, 100);
+    this.happy = clamp(this.happy, 0, 100);
+    this.health = Math.min(100, this.health);
+    this.fitness = clamp(this.fitness, 0, 100);
+    this.knowledge = clamp(this.knowledge, 0, 100);
+    this.money = Math.max(0, this.money);
+  }
+
+  updateStats(dt) {
+    const p = this.player;
+    const sp = p.speed();
+    const moving = sp > 25;
+    if (p.sprint && moving && p.rag === null) {
+      this.stamina -= 26*dt;
+      this.thirst -= 0.16*dt; this.hunger -= 0.05*dt; this.energy -= 0.04*dt; this.hygiene -= 0.02*dt;
+      if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; }
+    } else {
+      this.stamina += (this.exhausted ? 9 : 18)*dt*(0.8 + this.fitness/100.0);
+      if (this.stamina > 100) this.stamina = 100;
+      if (this.exhausted && this.stamina >= 30) this.exhausted = false;
+    }
+    if (moving && !p.sprint) { this.thirst -= 0.02*dt; this.energy -= 0.012*dt; }
+    if (p.inWater) { this.energy -= 0.12*dt; this.hygiene += 2*dt; }
+    const cb = this.world.buildingAt(p.x, p.y);
+    const outside = cb === null;
+    if (p.inWater) this.wet = 1;
+    else if (outside && this.rain > 0.25) this.wet = Math.min(1, this.wet + this.rain*0.02*dt);
+    else this.wet = Math.max(0, this.wet - (outside ? 0.01 : 0.03)*dt);
+    this.clampStats();
+    if (this.energy <= 0.5 && this.act === null && !this.gameOver && p.rag === null) this.faint();
+    if (this.health <= 0 && !this.gameOver) this.die();
+  }
+
+  faint() {
+    this.toast("Charchoqdan hushingizdan ketdingiz!");
+    this.player.knock(0, 0, 99999);
+    const a = new Activity("Hushsiz holat...", 300, 45, 0,
+      gm => { this.energy += 0.2*gm; },
+      () => {
+        const lost = Math.min(this.money, this.money*0.1 + 2);
+        this.money -= lost;
+        this.toast("Hushingizga kelganda " + money(lost) + " yo'qolgan!");
+      });
+    a.decay = 0.4;
+    this.act = a;
+    this.menu = null;
+  }
+
+  die() {
+    this.gameOver = true;
+    this.player.knock(0, 0, 99999);
+    this.player.dead = true;
+    this.audio.hurt();
+  }
+
+  deathText() {
+    if (this.lastDamage === "") return "Salomatligingiz tugadi.";
+    return "Sabab: " + this.lastDamage;
+  }
+
+  updateWeather(dt, gm) {
+    this.weatherTimer -= gm;
+    if (this.weatherTimer <= 0) {
+      const r = this.rnd.nextDouble();
+      if (r < 0.55) { this.rainTarget = 0; this.storm = false; }
+      else if (r < 0.85) { this.rainTarget = 0.35 + this.rnd.nextDouble()*0.3; this.storm = false; }
+      else { this.rainTarget = 0.95; this.storm = true; }
+      this.weatherTimer = 150 + this.rnd.nextDouble()*400;
+    }
+    this.rain += (this.rainTarget - this.rain)*Math.min(1, dt*0.12);
+    if (this.storm && this.rain > 0.6) {
+      this.lightningCd -= dt;
+      if (this.lightningCd <= 0) {
+        this.flash = 1; this.thunderDelay = 0.3 + this.rnd.nextDouble()*1.4;
+        this.lightningCd = 5 + this.rnd.nextDouble()*10;
+      }
+    }
+    this.flash = Math.max(0, this.flash - dt*3.2);
+    if (this.thunderDelay > 0) {
+      this.thunderDelay -= dt;
+      if (this.thunderDelay <= 0) this.audio.thunder();
+    }
+    this.cloudT += dt;
+    for (let i = 0; i < this.dropX.length; i++) {
+      this.dropY[i] += this.dropV[i]*dt;
+      this.dropX[i] -= 90*dt;
+      if (this.dropY[i] > this.screenH + 20 || this.dropX[i] < -20) {
+        this.dropY[i] = -this.rnd.nextDouble()*60;
+        this.dropX[i] = this.rnd.nextDouble()*(this.screenW + 200);
+      }
+    }
+  }
+
+  weatherName() {
+    if (this.storm && this.rain > 0.6) return "Momaqaldiroq";
+    if (this.rain > 0.55) return "Yomg'ir";
+    if (this.rain > 0.12) return "Yengil yomg'ir";
+    return "Ochiq";
+  }
+
+  darkness() {
+    const h = this.hour();
+    let d;
+    if (h < 5) d = 0.80;
+    else if (h < 7.5) d = lerp(0.80, 0, smooth(5, 7.5, h));
+    else if (h < 18) d = 0;
+    else if (h < 21) d = lerp(0, 0.80, smooth(18, 21, h));
+    else d = 0.80;
+    return clamp(d + this.rain*0.14, 0, 0.9);
+  }
+
+  updateNpcs(dt) {
+    for (let i = this.humans.length-1; i >= 1; i--) {
+      const h = this.humans[i];
+      if (h.dead) {
+        h.deadTime += dt;
+        if (h.deadTime > 14) { this.humans.splice(i, 1); this.spawnNpc(true); }
+        continue;
+      }
+      if (h.rag !== null) continue;
+      this.npcThink(h, dt);
+    }
+  }
+
+  carNear(tx, ty, range) {
+    for (const c of this.cars) {
+      if (c.speed < 20) continue;
+      const dx = tx-c.x, dy = ty-c.y;
+      const f = dx*c.cs + dy*c.sn, l = -dx*c.sn + dy*c.cs;
+      if (Math.abs(l) < 34 && f > -50 && f < range + c.speed*0.7) return true;
+    }
+    return false;
+  }
+
+  npcThink(h, dt) {
+    if (h.wait > 0) {
+      h.wait -= dt;
+      h.desX = 0; h.desY = 0;
+      return;
+    }
+    if (h.path === null || h.pathIdx >= h.path.length) { this.pickTarget(h); return; }
+    const idx = h.path[h.pathIdx];
+    const tx = (idx % MW)*TS + TS/2.0, ty = Math.floor(idx/MW)*TS + TS/2.0;
+    const dx = tx-h.x, dy = ty-h.y, d = Math.hypot(dx, dy);
+    if (d < 11) { h.pathIdx++; return; }
+    const nextRoad = this.world.t[idx] === T_ROAD;
+    const curRoad = this.world.tileAt(h.x, h.y) === T_ROAD;
+    if (nextRoad && !curRoad && !h.reckless) {
+      if (this.carNear(tx, ty, 150)) {
+        h.desX = 0; h.desY = 0;
+        h.patience -= dt;
+        if (h.patience > 0) return;
+      } else {
+        h.patience = 4;
+      }
+    }
+    const sp = h.maxSpeed * ((nextRoad || curRoad) ? 1.45 : 1.0);
+    h.desX = dx/d*sp; h.desY = dy/d*sp;
+    h.stuckT += dt;
+    if (h.stuckT > 1.6) {
+      if (Math.hypot(h.x-h.lastX, h.y-h.lastY) < 8) { h.path = null; h.wait = 0.4; }
+      h.lastX = h.x; h.lastY = h.y; h.stuckT = 0;
+    }
+  }
+
+  pickTarget(h) {
+    const cx = Math.floor(h.x/TS), cy = Math.floor(h.y/TS);
+    for (let k = 0; k < 24; k++) {
+      const tx = clampI(cx + this.rnd.nextInt(61) - 30, 0, MW-1);
+      const ty = clampI(cy + this.rnd.nextInt(61) - 30, 0, MH-1);
+      const id = this.world.t[ty*MW+tx];
+      if (!(id === T_SIDEWALK || ((id === T_GRASS || id === T_SAND) && this.rnd.nextDouble() < 0.25))) continue;
+      const p = this.world.findPath(cx, cy, tx, ty);
+      if (p !== null && p.length > 2) {
+        h.path = p; h.pathIdx = 0; h.fails = 0; h.stuckT = 0; h.lastX = h.x; h.lastY = h.y;
+        if (this.rnd.nextDouble() < 0.12) this.sayRandom(h);
+        return;
+      }
+    }
+    h.wait = 1.0;
+    h.fails++;
+    if (h.fails > 6) {
+      const p = this.randomOutdoor(true);
+      h.x = p[0]*TS + TS/2.0; h.y = p[1]*TS + TS/2.0;
+      h.vx = 0; h.vy = 0; h.fails = 0;
+    }
+  }
+
+  sayRandom(h) {
+    let pool;
+    const hr = this.hour();
+    if (this.rain > 0.3) pool = LINES_RAIN;
+    else if (hr > 20.5 || hr < 5.5) pool = LINES_NIGHT;
+    else pool = LINES_DAY;
+    h.speech = pool[this.rnd.nextInt(pool.length)];
+    h.speechTime = 3.5;
+  }
+
+  updatePickups(dt) {
+    for (let i = this.pickups.length-1; i >= 0; i--) {
+      const p = this.pickups[i];
+      p.t += dt;
+      if (this.player.rag === null && Math.hypot(p.x-this.player.x, p.y-this.player.y) < 14) {
+        this.money += p.val;
+        this.audio.coin();
+        this.burst(p.x, p.y, 6, [255,215,60], 60, 0.4);
+        this.toast("+" + money(p.val) + " topildi");
+        this.pickups.splice(i, 1);
+      }
+    }
+    if (this.pickups.length < 30 && this.rnd.nextDouble() < 0.002) this.spawnCoin();
+  }
+
+  burst(x, y, n, c, speed, life) {
+    for (let i = 0; i < n && this.parts.length < 600; i++) {
+      const p = new Particle();
+      const a = this.rnd.nextDouble()*Math.PI*2, s = speed*(0.3+this.rnd.nextDouble()*0.7);
+      p.x = x; p.y = y; p.vx = Math.cos(a)*s; p.vy = Math.sin(a)*s;
+      p.life = p.max = life*(0.6+this.rnd.nextDouble()*0.6);
+      p.size = 1.5 + this.rnd.nextDouble()*2;
+      p.color = c;
+      this.parts.push(p);
+    }
+  }
+
+  dust(x, y) {
+    if (this.parts.length > 500) return;
+    const p = new Particle();
+    p.x = x + (this.rnd.nextDouble()-0.5)*6; p.y = y + (this.rnd.nextDouble()-0.5)*6;
+    p.vx = (this.rnd.nextDouble()-0.5)*14; p.vy = (this.rnd.nextDouble()-0.5)*14;
+    p.life = p.max = 0.5; p.size = 2 + this.rnd.nextDouble()*2;
+    const water = this.world.tileAt(x, y) === T_WATER;
+    p.color = water ? [220,235,255] : [190,180,160];
+    p.ring = water;
+    this.parts.push(p);
+  }
+
+  updateParticles(dt) {
+    for (let i = this.parts.length-1; i >= 0; i--) {
+      const p = this.parts[i];
+      p.life -= dt;
+      if (p.life <= 0) { this.parts.splice(i, 1); continue; }
+      p.x += p.vx*dt; p.y += p.vy*dt;
+      p.vx *= Math.exp(-3*dt); p.vy *= Math.exp(-3*dt);
+    }
+  }
+
+  findPrompt() {
+    this.promptText = null;
+    this.promptAction = null;
+    if (this.act !== null || this.menu !== null || this.player.rag !== null || this.gameOver) return;
+    const p = this.player;
+    let bestH = null;
+    let bd = 34;
+    for (let i = 1; i < this.humans.length; i++) {
+      const h = this.humans[i];
+      if (h.dead || h.rag !== null) continue;
+      const d = Math.hypot(h.x-p.x, h.y-p.y);
+      if (d < bd) { bd = d; bestH = h; }
+    }
+    if (bestH !== null) {
+      const t = bestH;
+      this.promptText = "Gaplashish: " + t.name;
+      this.promptAction = () => this.talk(t);
+      return;
+    }
+    let bi = null;
+    let best = 38;
+    for (const in_ of this.world.interacts) {
+      const d = in_.dist(p.x, p.y);
+      if (d < best) { best = d; bi = in_; }
+    }
+    if (bi !== null) {
+      const fi = bi;
+      this.promptText = fi.label;
+      this.promptAction = () => this.interactWith(fi);
+      return;
+    }
+    if (p.inWater) {
+      this.promptText = "Ko'lda yuvinish";
+      this.promptAction = () => this.washInLake();
+      return;
+    }
+    const tx = Math.floor(p.x/TS), ty = Math.floor(p.y/TS);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (this.world.isWaterAt(tx+dx, ty+dy)) {
+        this.promptText = "Ko'ldan suv ichish";
+        this.promptAction = () => this.drinkLake();
+        return;
+      }
+    }
+  }
+
+  pay(price) {
+    if (this.money < price) {
+      this.toast("Pul yetmaydi! Kerak: " + money(price));
+      this.audio.buzz();
+      return false;
+    }
+    this.money -= price;
+    return true;
+  }
+
+  interactWith(in_) {
+    const b = in_.b;
+    if (b !== null && !b.open(this.hour())) {
+      this.toast(b.type.label + " hozir yopiq (" + b.type.open + ":00 - " + b.type.close + ":00)");
+      this.audio.buzz();
+      return;
+    }
+    switch(in_.act) {
+      case ACT.SLEEP: this.startSleep(in_); break;
+      case ACT.SHOWER: this.startShower(); break;
+      case ACT.TV: this.startTv(); break;
+      case ACT.SINK:
+        if (this.sinkCd > 0) return;
+        this.sinkCd = 1.0;
+        this.thirst += 12;
+        this.audio.drink();
+        this.toast("Suv ichdingiz");
+        break;
+      case ACT.SHOP: this.openShop(); break;
+      case ACT.CAFE: this.openCafe(); break;
+      case ACT.WORK: this.startWork(); break;
+      case ACT.HOSPITAL: this.openHospital(); break;
+      case ACT.TREADMILL: case ACT.WEIGHTS: case ACT.BAG: this.startGym(in_.act); break;
+      case ACT.READ: this.startRead(); break;
+      case ACT.REST: this.startRest(); break;
+    }
+  }
+
+  startActivity(a, in_) {
+    if (in_ !== null && in_.teleport) {
+      const f = in_.f;
+      a.rx = f.x + f.w/2;
+      a.ry = f.y + f.h + 14;
+      a.restore = true;
+      this.player.x = f.x + f.w/2;
+      this.player.y = f.y + f.h/2;
+      this.player.vx = 0; this.player.vy = 0;
+    }
+    this.act = a;
+    this.menu = null;
+    this.audio.door();
+  }
+
+  finishActivity(completed) {
+    const a = this.act;
+    if (a === null) return;
+    this.act = null;
+    this.decayMul = 1;
+    if (completed) a.finish();
+    else if (a.kind === 0) this.toast("Erta uyg'ondingiz.");
+    else this.toast("To'xtatildi: " + a.name);
+    if (a.restore) { this.player.x = a.rx; this.player.y = a.ry; }
+    if (this.player.rag !== null && !this.player.dead) this.player.ragTime = 0;
+  }
+
+  cancelActivity() {
+    if (this.act === null) return;
+    if (this.act.name.startsWith("Hushsiz")) { this.toast("Hushsiz holatda turibsiz..."); return; }
+    this.finishActivity(false);
+  }
+
+  startSleep(in_) {
+    if (this.energy > 85) { this.toast("Siz hali charchamagansiz."); return; }
+    const dur = clamp((100 - this.energy)/0.2, 120, 660);
+    const a = new Activity("Uyqu", dur, 70, 0,
+      gm => { this.energy += 0.2*gm; this.health += 0.015*gm; if (this.sick) this.sickTime += gm; },
+      () => { this.happy = Math.min(100, this.happy+8); this.toast("Yaxshi uxladingiz! Energiya tiklandi."); });
+    a.decay = 0.35;
+    this.startActivity(a, in_);
+  }
+
+  startShower() {
+    const a = new Activity("Dush", 15, 10, 2,
+      gm => { this.hygiene += 7*gm; this.happy += 0.15*gm; this.wet = 0; },
+      () => this.toast("Toza va yangi bo'ldingiz."));
+    a.decay = 0.3;
+    this.startActivity(a, null);
+  }
+
+  startTv() {
+    const a = new Activity("Televizor", 60, 20, 2,
+      gm => { this.happy += 0.12*gm; this.energy -= 0.005*gm; },
+      () => this.toast("Televizor ko'rib dam oldingiz."));
+    this.startActivity(a, null);
+  }
+
+  startRest() {
+    const a = new Activity("Dam olish", 30, 12, 2,
+      gm => { this.energy += 0.08*gm; this.happy += 0.1*gm; },
+      () => this.toast("Dam olib, o'zingizga keldingiz."));
+    a.decay = 0.6;
+    this.startActivity(a, null);
+  }
+
+  startRead() {
+    if (this.knowledge >= 100) { this.toast("Siz hamma kitobni o'qib bo'ldingiz!"); return; }
+    const a = new Activity("Kitob o'qish", 60, 20, 2,
+      gm => { this.knowledge += 0.05*gm; this.happy += 0.03*gm; this.energy -= 0.015*gm; },
+      () => this.toast("Yangi bilimlar oldingiz. Bilim: " + Math.floor(this.knowledge)));
+    this.startActivity(a, null);
+  }
+
+  startWork() {
+    const h = this.hour();
+    if (h >= 18.5) { this.toast("Ish kuni tugayapti, ertaga kelasiz."); return; }
+    if (this.energy < 20 || this.hunger < 12 || this.thirst < 12) { this.toast("Siz juda holsizsiz. Avval ovqatlaning va dam oling."); return; }
+    const dur = Math.min(240, (20-h)*60);
+    const wageHr = 6 + this.knowledge*0.08 + this.fitness*0.02;
+    const a = new Activity("Ish", dur, 45, 1,
+      gm => { this.money += wageHr/60.0*gm; this.energy -= 0.05*gm; this.thirst -= 0.02*gm; this.happy -= 0.01*gm; },
+      () => this.toast("Ish tugadi. Soatiga " + money(wageHr) + " ishladingiz."));
+    this.startActivity(a, null);
+  }
+
+  startGym(type) {
+    if (this.energy < 25 || this.thirst < 15 || this.hunger < 12) { this.toast("Mashq uchun kuchingiz yetmaydi."); return; }
+    const name = type === ACT.TREADMILL ? "Yugurish" : type === ACT.WEIGHTS ? "Og'irlik ko'tarish" : "Boks";
+    const fit = type === ACT.TREADMILL ? 0.030 : type === ACT.WEIGHTS ? 0.034 : 0.032;
+    const a = new Activity(name, 45, 22, 2,
+      gm => {
+        this.fitness += fit*gm; this.energy -= 0.14*gm; this.hunger -= 0.08*gm;
+        this.thirst -= 0.14*gm; this.hygiene -= 0.09*gm; this.happy += 0.04*gm; this.health += 0.01*gm;
+      },
+      () => this.toast("Mashq tugadi! Jismoniy tayyorgarlik: " + Math.floor(this.fitness)));
+    this.startActivity(a, null);
+  }
+
+  openShop() {
+    const m = { title:"DO'KON", entries:[] };
+    for (let i = 0; i < SHOP_ITEMS.length; i++) {
+      const it = SHOP_ITEMS[i];
+      const idx = i;
+      m.entries.push({ label: it.name + "  -  " + money(it.price), desc: this.describe(it), run: () => this.buy(idx) });
+    }
+    this.menu = m;
+    this.audio.bell();
+  }
+
+  buy(idx) {
+    const it = SHOP_ITEMS[idx];
+    if (this.inv[idx] >= 9) { this.toast("Sumka to'la."); return; }
+    if (!this.pay(it.price)) return;
+    this.inv[idx]++;
+    this.audio.coin();
+    this.toast(it.name + " sotib olindi (" + this.inv[idx] + ")");
+  }
+
+  openCafe() {
+    const m = { title:"KAFE", entries:[] };
+    for (const it of CAFE_ITEMS) {
+      m.entries.push({ label: it.name + "  -  " + money(it.price), desc: this.describe(it), run: () => {
+        if (!this.pay(it.price)) return;
+        this.applyItem(it);
+        if (it.thirst > it.hunger) this.audio.drink(); else this.audio.eat();
+        this.toast(it.name + " - nush qiling!");
+      }});
+    }
+    this.menu = m;
+    this.audio.bell();
+  }
+
+  openHospital() {
+    const m = { title:"KASALXONA", entries:[] };
+    m.entries.push({
+      label: "To'liq davolanish  -  " + money(40),
+      desc: "2 soat, salomatlik 100% ga, kasallik davolanadi",
+      run: () => {
+        if (this.health >= 99 && !this.sick) { this.toast("Sizga davolanish kerak emas."); return; }
+        if (!this.pay(40)) return;
+        const a = new Activity("Davolanish", 120, 60, 2,
+          gm => { this.health += 0.8*gm; },
+          () => { this.health = 100; this.sick = false; this.toast("Siz to'liq sog'aydingiz."); });
+        a.decay = 0.4;
+        this.startActivity(a, null);
+      }
+    });
+    m.entries.push({
+      label: "Tezkor muolaja  -  " + money(12),
+      desc: "40 daqiqa, +30 salomatlik",
+      run: () => {
+        if (this.health >= 99) { this.toast("Sizga davolanish kerak emas."); return; }
+        if (!this.pay(12)) return;
+        const a = new Activity("Muolaja", 40, 40, 2,
+          gm => { this.health += 0.75*gm; },
+          () => this.toast("Muolaja tugadi."));
+        a.decay = 0.4;
+        this.startActivity(a, null);
+      }
+    });
+    m.entries.push({
+      label: "Tez yordam (bepul)",
+      desc: "Faqat salomatlik 25% dan past bo'lganda",
+      run: () => {
+        if (this.health >= 25) { this.toast("Bepul yordam faqat og'ir ahvolda beriladi."); return; }
+        const a = new Activity("Tez yordam", 60, 40, 2,
+          gm => { this.health += 0.5*gm; },
+          () => this.toast("Ahvolingiz barqarorlashdi."));
+        a.decay = 0.4;
+        this.startActivity(a, null);
+      }
+    });
+    this.menu = m;
+  }
+
+  describe(it) {
+    const parts = [];
+    if (it.hunger !== 0) parts.push("Ochlik " + (it.hunger > 0 ? "+" : "") + Math.round(it.hunger));
+    if (it.thirst !== 0) parts.push("Chanqoq " + (it.thirst > 0 ? "+" : "") + Math.round(it.thirst));
+    if (it.energy !== 0) parts.push("Energiya " + (it.energy > 0 ? "+" : "") + Math.round(it.energy));
+    if (it.hygiene !== 0) parts.push("Gigiyena " + (it.hygiene > 0 ? "+" : "") + Math.round(it.hygiene));
+    if (it.happy !== 0) parts.push("Kayfiyat " + (it.happy > 0 ? "+" : "") + Math.round(it.happy));
+    if (it.health !== 0) parts.push("Salomatlik " + (it.health > 0 ? "+" : "") + Math.round(it.health));
+    return parts.join("  ");
+  }
+
+  applyItem(it) {
+    this.hunger += it.hunger; this.thirst += it.thirst; this.energy += it.energy;
+    this.hygiene += it.hygiene; this.happy += it.happy; this.health += it.health;
+    if (it.name === "Vitamin" && this.sick && this.rnd.nextDouble() < 0.5) {
+      this.sick = false; this.toast("Vitamin kasallikka yordam berdi.");
+    }
+    this.clampStats();
+  }
+
+  useItem(idx) {
+    if (idx < 0 || idx >= this.inv.length) return;
+    if (this.inv[idx] <= 0) { this.toast("Sumkada " + SHOP_ITEMS[idx].name + " yo'q."); return; }
+    if (this.player.rag !== null) return;
+    const it = SHOP_ITEMS[idx];
+    this.inv[idx]--;
+    this.applyItem(it);
+    if (it.thirst > it.hunger && it.thirst > 0) this.audio.drink(); else this.audio.eat();
+    this.toast("Ishlatildi: " + it.name);
+  }
+
+  talk(h) {
+    h.face = Math.atan2(this.player.y - h.y, this.player.x - h.x);
+    h.wait = Math.max(h.wait, 4);
+    h.desX = 0; h.desY = 0;
+    this.sayRandom(h);
+    if (h.talkCd <= 0) {
+      h.talkCd = 40;
+      this.happy = Math.min(100, this.happy + 4);
+      this.audio.click();
+    }
+    this.toast(h.name + ": " + h.speech);
+  }
+
+  kick() {
+    const p = this.player;
+    if (p.rag !== null || this.act !== null || this.kickCd > 0 || this.menu !== null) return;
+    this.kickCd = 0.35;
+    const fx = Math.cos(p.face), fy = Math.sin(p.face);
+    let any = false;
+    for (const b of this.bodyBuf) {
+      if (b === p || (b instanceof Human && b.dead)) continue;
+      const dx = b.x-p.x, dy = b.y-p.y, d = Math.hypot(dx, dy);
+      if (d < 1e-6 || d > b.r + p.r + 18) continue;
+      if ((dx*fx + dy*fy)/d < 0.3) continue;
+      let f = 11000.0/(b.mass + 20);
+      if (b instanceof Human) f *= 0.6;
+      b.vx += fx*f; b.vy += fy*f;
+      if (!(b instanceof Human)) b.angVel += (this.rnd.nextDouble()-0.5)*9;
+      any = true;
+    }
+    this.energy -= 0.05;
+    if (any) { this.audio.kick(); this.burst(p.x + fx*14, p.y + fy*14, 6, [230,230,230], 60, 0.3); }
+  }
+
+  drinkLake() {
+    if (this.lakeCd > 0) return;
+    this.lakeCd = 1.2;
+    this.thirst += 9;
+    this.audio.drink();
+    this.burst(this.player.x, this.player.y, 6, [200,230,255], 50, 0.4);
+  }
+
+  washInLake() {
+    if (this.lakeCd > 0) return;
+    this.lakeCd = 2.5;
+    this.hygiene += 12;
+    this.audio.drink();
+    this.toast("Suvda yuvindingiz.");
+  }
+
+  save() {
+    const data = {
+      hunger: this.hunger, thirst: this.thirst, energy: this.energy,
+      hygiene: this.hygiene, happy: this.happy, health: this.health,
+      stamina: this.stamina, fitness: this.fitness, knowledge: this.knowledge,
+      money: this.money, wet: this.wet, gameMin: this.gameMin, day: this.day,
+      px: this.player.x, py: this.player.y, rain: this.rain,
+      sick: this.sick, inv: this.inv
+    };
+    try {
+      localStorage.setItem("hayot_save", JSON.stringify(data));
+      this.toast("O'yin saqlandi.");
+    } catch(e) {
+      this.toast("Saqlab bo'lmadi: " + e.message);
+    }
+  }
+
+  load() {
+    try {
+      const raw = localStorage.getItem("hayot_save");
+      if (raw === null) { this.toast("Saqlangan o'yin topilmadi."); return; }
+      const d = JSON.parse(raw);
+      this.hunger = d.hunger; this.thirst = d.thirst; this.energy = d.energy;
+      this.hygiene = d.hygiene; this.happy = d.happy; this.health = d.health;
+      this.stamina = d.stamina; this.fitness = d.fitness;
+      this.knowledge = d.knowledge; this.money = d.money; this.wet = d.wet;
+      this.gameMin = d.gameMin; this.day = d.day;
+      this.player.x = d.px; this.player.y = d.py;
+      this.player.vx = 0; this.player.vy = 0;
+      this.rain = d.rain; this.rainTarget = this.rain;
+      this.sick = d.sick;
+      this.inv = d.inv;
+      this.act = null; this.menu = null;
+      this.camX = this.player.x; this.camY = this.player.y;
+      this.toast("O'yin yuklandi.");
+    } catch(e) {
+      this.toast("Yuklab bo'lmadi: " + e.message);
+    }
+  }
+
+  // ========================================================================
+  // RENDER
+  // ========================================================================
+  render(ctx, W, H) {
+    this.screenW = W; this.screenH = H;
+
+    const hr = this.hour();
+    const dk = this.darkness();
+    const shX = (hr-12)*1.8;
+    const shY = 4 + Math.abs(hr-12)*0.7;
+    const shA = clamp((1 - dk*1.2)*0.30*(1 - this.rain*0.6), 0, 0.3);
+
+    const sx = this.shake > 0.1 ? (this.rnd.nextDouble()-0.5)*this.shake : 0;
+    const sy = this.shake > 0.1 ? (this.rnd.nextDouble()-0.5)*this.shake : 0;
+
+    ctx.save();
+    ctx.fillStyle = rgb(18,22,26);
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.translate(W/2, H/2);
+    ctx.scale(this.zoom, this.zoom);
+    ctx.translate(-this.camX + sx, -this.camY + sy);
+
+    const hw = W/this.zoom/2 + TS, hh = H/this.zoom/2 + TS;
+    const vx0 = this.camX - hw, vx1 = this.camX + hw;
+    const vy0 = this.camY - hh, vy1 = this.camY + hh;
+    const tx0 = Math.max(0, Math.floor(vx0/TS)), tx1 = Math.min(MW-1, Math.floor(vx1/TS));
+    const ty0 = Math.max(0, Math.floor(vy0/TS)), ty1 = Math.min(MH-1, Math.floor(vy1/TS));
+
+    this.drawTiles(ctx, tx0, ty0, tx1, ty1);
+    if (this.rain > 0.2) this.drawPuddles(ctx, tx0, ty0, tx1, ty1);
+    for (const f of this.world.furn) {
+      if (f.x + f.w < vx0 || f.x > vx1 || f.y + f.h < vy0 || f.y > vy1) continue;
+      this.drawFurn(ctx, f);
+    }
+    for (const p of this.pickups) {
+      if (p.x < vx0 || p.x > vx1 || p.y < vy0 || p.y > vy1) continue;
+      const bob = Math.sin(p.t*4)*1.5;
+      ctx.fillStyle = "rgba(0,0,0,0.2)";
+      this.ell(ctx, p.x, p.y+4, 4, 2);
+      ctx.fillStyle = p.val >= 5 ? rgb(90,200,110) : rgb(255,205,50);
+      this.ell(ctx, p.x, p.y+bob, 5, 5);
+      ctx.fillStyle = p.val >= 5 ? rgb(50,150,70) : rgb(210,160,20);
+      this.ell(ctx, p.x, p.y+bob, 3, 3);
+    }
+    for (const b of this.props) {
+      if (b.x < vx0 || b.x > vx1 || b.y < vy0 || b.y > vy1) continue;
+      this.drawProp(ctx, b, shX, shY, shA);
+    }
+    for (const h of this.humans) {
+      if (h.x < vx0-40 || h.x > vx1+40 || h.y < vy0-40 || h.y > vy1+40) continue;
+      if (h === this.player && this.act !== null && this.act.kind === 0 && this.player.rag === null && !this.gameOver) continue;
+      if (h.rag !== null) this.drawRagdoll(ctx, h, shX, shY, shA);
+      else this.drawHuman(ctx, h, shX, shY, shA);
+    }
+    for (const c of this.cars) {
+      if (c.x < vx0-60 || c.x > vx1+60 || c.y < vy0-60 || c.y > vy1+60) continue;
+      this.drawCar(ctx, c, shX, shY, shA);
+    }
+    this.drawCanopies(ctx, tx0, ty0, tx1, ty1, shX, shY, shA);
+    this.drawRoofs(ctx, vx0, vy0, vx1, vy1);
+    this.drawLamps(ctx, vx0, vy0, vx1, vy1, dk);
+    for (const h of this.humans) {
+      if (h.speechTime > 0 && h.speech !== null && h.rag === null) this.drawBubble(ctx, h);
+    }
+    if (this.act !== null && this.act.kind === 0 && !this.gameOver) {
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillStyle = "rgba(255,255,255,0.78)";
+      const z = (this.time*1.5) % 3;
+      ctx.fillText("Z", this.player.x + 6 + z*5, this.player.y - 10 - z*10);
+      ctx.fillText("z", this.player.x + 14 + z*4, this.player.y - 20 - z*8);
+    }
+    for (const p of this.parts) {
+      if (p.x < vx0 || p.x > vx1 || p.y < vy0 || p.y > vy1) continue;
+      const a = clamp(p.life/p.max, 0, 1);
+      ctx.fillStyle = rgb(p.color[0], p.color[1], p.color[2], a*220);
+      if (p.ring) {
+        ctx.strokeStyle = ctx.fillStyle;
+        ctx.lineWidth = 1;
+        const rr = p.size*(2-a);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rr, 0, Math.PI*2);
+        ctx.stroke();
+      } else {
+        this.ell(ctx, p.x, p.y, p.size*(0.6+a*0.6), p.size*(0.6+a*0.6));
+      }
+    }
+    this.drawClouds(ctx, vx0, vy0, vx1, vy1);
+    if (dk > 0.04) this.drawGlows(ctx, vx0, vy0, vx1, vy1, dk);
+
+    ctx.restore();
+
+    if (dk > 0.04) this.drawNight(ctx, W, H, dk);
+    this.drawRain(ctx, W, H);
+    if (this.flash > 0.01) {
+      ctx.fillStyle = `rgba(235,240,255,${clamp(this.flash,0,1)*0.58})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    const grad = ctx.createRadialGradient(W/2, H/2, Math.max(W,H)*0.3, W/2, H/2, Math.max(W,H)*0.75);
+    grad.addColorStop(0, "rgba(0,0,0,0)");
+    grad.addColorStop(1, "rgba(0,0,0,0.43)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+    this.drawHud(ctx, W, H);
+  }
+
+  ell(ctx, cx, cy, rx, ry) {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI*2);
+    ctx.fill();
+  }
+  rect(ctx, x, y, w, h) { ctx.fillRect(x, y, w, h); }
+  rrect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.fill();
+  }
+  line(ctx, x1, y1, x2, y2) {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+
+  drawTiles(ctx, x0, y0, x1, y1) {
+    const wt = this.time;
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const i = ty*MW+tx;
+        const id = this.world.t[i], vv = this.world.var[i], v = vv & 15;
+        const px = tx*TS, py = ty*TS;
+        switch(id) {
+          case T_GRASS: case T_TREE: {
+            ctx.fillStyle = rgb(GRASS_C[v][0], GRASS_C[v][1], GRASS_C[v][2]);
+            ctx.fillRect(px, py, TS+1, TS+1);
+            if ((vv & 7) === 0) {
+              ctx.strokeStyle = rgb(48,104,46);
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(px+8, py+20); ctx.lineTo(px+10, py+14);
+              ctx.moveTo(px+11, py+21); ctx.lineTo(px+13, py+15);
+              ctx.moveTo(px+20, py+9); ctx.lineTo(px+22, py+4);
+              ctx.stroke();
+            }
+            if (id === T_GRASS && ((vv >> 4) % 23) === 3) {
+              const fc = [[250,240,90],[240,120,160],[255,255,255],[170,140,250]];
+              ctx.fillStyle = rgb(fc[(vv>>8)&3][0], fc[(vv>>8)&3][1], fc[(vv>>8)&3][2]);
+              ctx.fillRect(px+10+(vv&7), py+10+((vv>>3)&7), 3, 3);
+            }
+            break;
+          }
+          case T_SIDEWALK: {
+            ctx.fillStyle = rgb(SIDE_C[v][0], SIDE_C[v][1], SIDE_C[v][2]);
+            ctx.fillRect(px, py, TS+1, TS+1);
+            ctx.strokeStyle = "rgba(0,0,0,0.11)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(px+TS-1, py); ctx.lineTo(px+TS-1, py+TS);
+            ctx.moveTo(px, py+TS-1); ctx.lineTo(px+TS, py+TS-1);
+            ctx.stroke();
+            break;
+          }
+          case T_ROAD: {
+            ctx.fillStyle = rgb(ROAD_C[v][0], ROAD_C[v][1], ROAD_C[v][2]);
+            ctx.fillRect(px, py, TS+1, TS+1);
+            ctx.fillStyle = "rgba(215,215,205,0.55)";
+            if (!this.world.isRoadAt(tx, ty-1)) ctx.fillRect(px, py+2, TS+1, 2);
+            if (!this.world.isRoadAt(tx, ty+1)) ctx.fillRect(px, py+TS-4, TS+1, 2);
+            if (!this.world.isRoadAt(tx-1, ty)) ctx.fillRect(px+2, py, 2, TS+1);
+            if (!this.world.isRoadAt(tx+1, ty)) ctx.fillRect(px+TS-4, py, 2, TS+1);
+            const mk = this.world.mark[i];
+            if (mk === M_CENTER_H) {
+              ctx.fillStyle = rgb(228,192,50);
+              ctx.fillRect(px, py-2, TS+1, 1);
+              ctx.fillRect(px, py+1, TS+1, 1);
+            } else if (mk === M_CENTER_V) {
+              ctx.fillStyle = rgb(228,192,50);
+              ctx.fillRect(px-2, py, 1, TS+1);
+              ctx.fillRect(px+1, py, 1, TS+1);
+            } else if (mk === M_ZEBRA_EW) {
+              ctx.fillStyle = "rgba(235,235,230,0.78)";
+              for (let k = 0; k < 4; k++) ctx.fillRect(px+2, py+3+k*8, TS-4, 4);
+            } else if (mk === M_ZEBRA_NS) {
+              ctx.fillStyle = "rgba(235,235,230,0.78)";
+              for (let k = 0; k < 4; k++) ctx.fillRect(px+3+k*8, py+2, 4, TS-4);
+            }
+            break;
+          }
+          case T_WATER: {
+            ctx.fillStyle = rgb(WATER_C[v][0], WATER_C[v][1], WATER_C[v][2]);
+            ctx.fillRect(px, py, TS+1, TS+1);
+            const w1 = Math.sin(wt*1.4 + tx*0.8 + ty*0.5);
+            const w2 = Math.cos(wt*1.1 + tx*0.6 + ty);
+            ctx.strokeStyle = "rgba(255,255,255,0.16)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            const yy = py + 8 + Math.floor(w1*3), yy2 = py + 22 + Math.floor(w2*3);
+            ctx.moveTo(px+4, yy); ctx.lineTo(px+14, yy);
+            ctx.moveTo(px+15, yy2); ctx.lineTo(px+27, yy2);
+            ctx.stroke();
+            ctx.strokeStyle = "rgba(255,255,255,0.22)";
+            if (!this.world.isWaterAt(tx, ty-1)) ctx.fillRect(px, py, TS+1, 2);
+            if (!this.world.isWaterAt(tx, ty+1)) ctx.fillRect(px, py+TS-2, TS+1, 2);
+            if (!this.world.isWaterAt(tx-1, ty)) ctx.fillRect(px, py, 2, TS+1);
+            if (!this.world.isWaterAt(tx+1, ty)) ctx.fillRect(px+TS-2, py, 2, TS+1);
+            break;
+          }
+          case T_SAND: {
+            ctx.fillStyle = rgb(SAND_C[v][0], SAND_C[v][1], SAND_C[v][2]);
+            ctx.fillRect(px, py, TS+1, TS+1);
+            if ((vv & 3) === 0) {
+              ctx.fillStyle = "rgba(150,130,80,0.35)";
+              ctx.fillRect(px+(vv%24)+3, py+((vv/3)%24)+3, 2, 1);
+            }
+            break;
+          }
+          case T_WOOD: {
+            ctx.fillStyle = rgb(WOOD_C[v][0], WOOD_C[v][1], WOOD_C[v][2]);
+            ctx.fillRect(px, py, TS+1, TS+1);
+            ctx.strokeStyle = "rgba(60,35,15,0.22)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let k = 0; k < 4; k++) {
+              ctx.moveTo(px, py+k*8); ctx.lineTo(px+TS, py+k*8);
+              const sx2 = px + (((k+tx+ty*3) & 1) === 0 ? 11 : 23);
+              ctx.moveTo(sx2, py+k*8); ctx.lineTo(sx2, py+k*8+8);
+            }
+            ctx.stroke();
+            break;
+          }
+          case T_TILE: {
+            for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
+              const c1 = ((tx*2+a + ty*2+b) & 1) === 0;
+              ctx.fillStyle = c1 ? rgb(232,234,238) : rgb(210,214,222);
+              ctx.fillRect(px+a*16, py+b*16, 17, 17);
+            }
+            break;
+          }
+          case T_CARPET: {
+            ctx.fillStyle = rgb(86+v, 94+v, 122+v);
+            ctx.fillRect(px, py, TS+1, TS+1);
+            ctx.fillStyle = "rgba(255,255,255,0.055)";
+            ctx.fillRect(px+4, py+4, 2, 2);
+            ctx.fillRect(px+20, py+18, 2, 2);
+            break;
+          }
+          case T_DOOR: {
+            ctx.fillStyle = rgb(110,80,52);
+            ctx.fillRect(px, py, TS+1, TS+1);
+            ctx.fillStyle = rgb(150,48,48);
+            ctx.fillRect(px+3, py+6, TS-6, TS-12);
+            break;
+          }
+          case T_WALL: {
+            ctx.fillStyle = rgb(126,78,66);
+            ctx.fillRect(px, py, TS+1, TS+1);
+            ctx.strokeStyle = "rgba(70,40,34,0.67)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let k = 0; k < 4; k++) {
+              ctx.moveTo(px, py+k*8); ctx.lineTo(px+TS, py+k*8);
+              const bx = px + (((k+tx) & 1) === 0 ? 16 : 0);
+              ctx.moveTo(bx, py+k*8); ctx.lineTo(bx, py+k*8+8);
+            }
+            ctx.stroke();
+            ctx.strokeStyle = "rgba(255,255,255,0.11)";
+            ctx.beginPath();
+            ctx.moveTo(px, py); ctx.lineTo(px+TS, py);
+            ctx.stroke();
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  drawPuddles(ctx, x0, y0, x1, y1) {
+    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+      const i = ty*MW+tx;
+      const id = this.world.t[i];
+      if (id !== T_ROAD && id !== T_SIDEWALK && id !== T_GRASS) continue;
+      const vv = this.world.var[i];
+      if (vv % 7 !== 0) continue;
+      const cx = tx*TS + 8 + (vv>>4)%16, cy = ty*TS + 8 + (vv>>6)%14;
+      ctx.fillStyle = `rgba(150,175,210,${clamp(this.rain,0,1)*0.29})`;
+      this.ell(ctx, cx, cy, 8+(vv&3), 4+(vv&1));
+      const rp = (this.time*1.3 + vv*0.1) % 1.0;
+      ctx.strokeStyle = `rgba(255,255,255,${(1-rp)*0.31*this.rain})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rp*7, rp*3.5, 0, 0, Math.PI*2);
+      ctx.stroke();
+    }
+  }
+
+  drawFurn(ctx, f) {
+    const x = f.x, y = f.y, w = f.w, h = f.h;
+    ctx.fillStyle = "rgba(0,0,0,0.18)";
+    this.rect(ctx, x+3, y+3, w, h);
+    switch(f.kind) {
+      case K_BED: {
+        ctx.fillStyle = rgb(110,70,45); this.rect(ctx, x, y, w, h);
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]); this.rect(ctx, x+3, y+16, w-6, h-19);
+        ctx.fillStyle = rgb(245,245,245);
+        this.rrect(ctx, x+6, y+4, 26, 13, 6); this.rrect(ctx, x+w-32, y+4, 26, 13, 6);
+        ctx.fillStyle = "rgba(0,0,0,0.16)"; this.rect(ctx, x+3, y+16, w-6, 3);
+        break;
+      }
+      case K_SHOWER: {
+        ctx.fillStyle = rgb(225,235,240); this.rect(ctx, x, y, w, h);
+        ctx.fillStyle = "rgba(150,200,225,0.59)"; this.rect(ctx, x+3, y+3, w-6, h-6);
+        ctx.fillStyle = rgb(150,155,160); this.ell(ctx, x+w-14, y+14, 6, 6);
+        ctx.fillStyle = rgb(90,90,95); this.ell(ctx, x+w-14, y+14, 2.5, 2.5);
+        break;
+      }
+      case K_COUCH: {
+        const sc = shadeColor(f.color[0], f.color[1], f.color[2], 0.75);
+        ctx.fillStyle = rgb(sc[0], sc[1], sc[2]); this.rrect(ctx, x, y, w, h, 8);
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]); this.rrect(ctx, x+3, y+8, w-6, h-10, 6);
+        ctx.fillStyle = "rgba(0,0,0,0.16)";
+        for (let i = 1; i < 3; i++) this.rect(ctx, x + w*i/3.0, y+8, 1, h-10);
+        break;
+      }
+      case K_TV: {
+        ctx.fillStyle = rgb(25,25,30); this.rect(ctx, x, y, w, h);
+        const on = this.act !== null && this.act.name === "Televizor";
+        const fl = on ? 120 + Math.floor(Math.sin(this.time*9)*40 + 40) : 40;
+        ctx.fillStyle = rgb(40, 70+(on?60:0), 100+(on?Math.floor(fl/2):0));
+        this.rect(ctx, x+3, y+5, w-6, h-8);
+        break;
+      }
+      case K_COUNTER: {
+        const sc = shadeColor(f.color[0], f.color[1], f.color[2], 0.7);
+        ctx.fillStyle = rgb(sc[0], sc[1], sc[2]); this.rect(ctx, x, y, w, h);
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]); this.rect(ctx, x+2, y+2, w-4, h-4);
+        ctx.fillStyle = rgb(240,240,235);
+        for (let i = 0; i < Math.floor(w/48); i++) this.ell(ctx, x+14+i*40, y+h/2, 4, 4);
+        break;
+      }
+      case K_SHELF: {
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]); this.rect(ctx, x, y, w, h);
+        const BOOK_C = [[190,60,60],[60,100,180],[70,150,80],[220,180,60],[130,80,160],[220,220,210],[60,60,70]];
+        for (let i = 0; i < Math.floor(w/10); i++) {
+          const idx = (Math.floor((x*7 + i*13) % BOOK_C.length) + BOOK_C.length) % BOOK_C.length;
+          ctx.fillStyle = rgb(BOOK_C[idx][0], BOOK_C[idx][1], BOOK_C[idx][2]);
+          this.rect(ctx, x+2+i*10, y+4, 8, h-8);
+        }
+        break;
+      }
+      case K_BOOKSHELF: {
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]); this.rect(ctx, x, y, w, h);
+        const BOOK_C = [[190,60,60],[60,100,180],[70,150,80],[220,180,60],[130,80,160],[220,220,210],[60,60,70]];
+        for (let i = 0; i < Math.floor(w/6); i++) {
+          const idx = (Math.floor(((x+y)*3 + i*5) % BOOK_C.length) + BOOK_C.length) % BOOK_C.length;
+          ctx.fillStyle = rgb(BOOK_C[idx][0], BOOK_C[idx][1], BOOK_C[idx][2]);
+          this.rect(ctx, x+2+i*6, y+3, 5, h-6);
+        }
+        break;
+      }
+      case K_DESK: case K_MYDESK: {
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]); this.rect(ctx, x, y, w, h);
+        ctx.fillStyle = rgb(30,32,40); this.rect(ctx, x+w/2-9, y+2, 18, 9);
+        ctx.fillStyle = rgb(90,150,210); this.rect(ctx, x+w/2-7, y+3, 14, 6);
+        ctx.fillStyle = rgb(220,220,220); this.rect(ctx, x+w/2-8, y+16, 16, 5);
+        if (f.kind === K_MYDESK) {
+          ctx.strokeStyle = `rgba(255,220,60,${(110+60*Math.sin(this.time*3))/255})`;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x-1, y-1, w+2, h+2);
+          ctx.lineWidth = 1;
+        }
+        break;
+      }
+      case K_TREADMILL: {
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]); this.rrect(ctx, x, y, w, h, 6);
+        ctx.fillStyle = rgb(90,95,105); this.rect(ctx, x+6, y+14, w-12, h-18);
+        ctx.fillStyle = rgb(130,135,145);
+        for (let i = 0; i < 6; i++) this.rect(ctx, x+6, y+14+i*((h-18)/6.0), w-12, 1);
+        ctx.fillStyle = rgb(30,200,90); this.rect(ctx, x+w/2-8, y+3, 16, 7);
+        break;
+      }
+      case K_TABLE: {
+        const sc = shadeColor(f.color[0], f.color[1], f.color[2], 0.8);
+        ctx.fillStyle = rgb(sc[0], sc[1], sc[2]); this.rrect(ctx, x, y, w, h, 6);
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]); this.rrect(ctx, x+2, y+2, w-4, h-4, 5);
+        ctx.fillStyle = rgb(240,240,235); this.ell(ctx, x+w/2, y+h/2, 5, 5);
+        break;
+      }
+      case K_PLANT: {
+        ctx.fillStyle = rgb(150,90,55); this.ell(ctx, x+w/2, y+h/2, 10, 10);
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]);
+        this.ell(ctx, x+w/2-4, y+h/2-3, 8, 8);
+        this.ell(ctx, x+w/2+4, y+h/2-2, 8, 8);
+        this.ell(ctx, x+w/2, y+h/2+4, 8, 8);
+        const sc = shadeColor(f.color[0], f.color[1], f.color[2], 1.3);
+        ctx.fillStyle = rgb(sc[0], sc[1], sc[2]);
+        this.ell(ctx, x+w/2, y+h/2, 4, 4);
+        break;
+      }
+      case K_BENCH: {
+        const sc = shadeColor(f.color[0], f.color[1], f.color[2], 0.7);
+        ctx.fillStyle = rgb(sc[0], sc[1], sc[2]); this.rect(ctx, x, y, w, h);
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]); this.rect(ctx, x+1, y+1, w-2, h-2);
+        ctx.fillStyle = "rgba(0,0,0,0.2)";
+        for (let i = 1; i < 4; i++) this.rect(ctx, x+1, y+i*h/4.0, w-2, 1);
+        break;
+      }
+      case K_HBED: {
+        ctx.fillStyle = rgb(200,205,210); this.rect(ctx, x, y, w, h);
+        ctx.fillStyle = rgb(240,244,248); this.rect(ctx, x+2, y+2, w-4, h-4);
+        ctx.fillStyle = rgb(110,160,220); this.rect(ctx, x+2, y+22, w-4, h-24);
+        ctx.fillStyle = rgb(255,255,255); this.rrect(ctx, x+8, y+5, w-16, 14, 6);
+        break;
+      }
+      case K_WEIGHTS: {
+        ctx.fillStyle = rgb(70,70,80); this.rect(ctx, x, y, w, h);
+        ctx.fillStyle = rgb(30,30,34); this.rect(ctx, x+4, y+h/2-2, w-8, 4);
+        ctx.fillStyle = rgb(200,60,60);
+        this.ell(ctx, x+8, y+h/2, 8, 8); this.ell(ctx, x+w-8, y+h/2, 8, 8);
+        ctx.fillStyle = rgb(40,40,44);
+        this.ell(ctx, x+8, y+h/2, 3, 3); this.ell(ctx, x+w-8, y+h/2, 3, 3);
+        break;
+      }
+      case K_BAG: {
+        ctx.fillStyle = rgb(60,30,30); this.ell(ctx, x+w/2, y+h/2, 14, 14);
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]); this.ell(ctx, x+w/2, y+h/2, 11, 11);
+        ctx.fillStyle = "rgba(255,255,255,0.2)"; this.ell(ctx, x+w/2-3, y+h/2-3, 4, 4);
+        break;
+      }
+      case K_SINK: {
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]); this.rect(ctx, x, y, w, h);
+        ctx.fillStyle = rgb(160,170,180); this.ell(ctx, x+w/2, y+h/2+2, 9, 7);
+        ctx.fillStyle = rgb(90,90,95); this.rect(ctx, x+w/2-1, y+2, 2, 6);
+        break;
+      }
+      case K_FRIDGE: {
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]); this.rect(ctx, x, y, w, h);
+        ctx.fillStyle = rgb(140,145,150);
+        this.rect(ctx, x+4, y+4, 2, h-8);
+        this.rect(ctx, x+w/2, y+2, 1, h-4);
+        break;
+      }
+      default: {
+        ctx.fillStyle = rgb(f.color[0], f.color[1], f.color[2]);
+        this.rect(ctx, x, y, w, h);
+      }
+    }
+  }
+
+  drawProp(ctx, b, shX, shY, shA) {
+    ctx.fillStyle = `rgba(0,0,0,${shA})`;
+    this.ell(ctx, b.x + shX*0.5, b.y + shY*0.5 + 1, b.r*0.95, b.r*0.75);
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.rotate(b.ang);
+    if (b.kind === 1) {
+      const s = b.r*1.05;
+      const sc = shadeColor(b.color[0], b.color[1], b.color[2], 0.7);
+      ctx.fillStyle = rgb(sc[0], sc[1], sc[2]); this.rect(ctx, -s, -s, s*2, s*2);
+      ctx.fillStyle = rgb(b.color[0], b.color[1], b.color[2]); this.rect(ctx, -s+2, -s+2, s*2-4, s*2-4);
+      const sc2 = shadeColor(b.color[0], b.color[1], b.color[2], 0.65);
+      ctx.strokeStyle = rgb(sc2[0], sc2[1], sc2[2]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-s+2, -s+2); ctx.lineTo(s-2, s-2);
+      ctx.moveTo(-s+2, s-2); ctx.lineTo(s-2, -s+2);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    } else if (b.kind === 2) {
+      const sc = shadeColor(b.color[0], b.color[1], b.color[2], 0.6);
+      ctx.fillStyle = rgb(sc[0], sc[1], sc[2]); this.ell(ctx, 0, 0, b.r, b.r);
+      ctx.fillStyle = rgb(b.color[0], b.color[1], b.color[2]); this.ell(ctx, 0, 0, b.r-1.5, b.r-1.5);
+      const sc2 = shadeColor(b.color[0], b.color[1], b.color[2], 0.8);
+      ctx.fillStyle = rgb(sc2[0], sc2[1], sc2[2]); this.ell(ctx, 0, 0, b.r-4, b.r-4);
+      const sc3 = shadeColor(b.color[0], b.color[1], b.color[2], 1.2);
+      ctx.fillStyle = rgb(sc3[0], sc3[1], sc3[2]); this.rect(ctx, -b.r+3, -1, b.r*2-6, 2);
+    } else {
+      ctx.fillStyle = rgb(235,235,235); this.ell(ctx, 0, 0, b.r, b.r);
+      ctx.fillStyle = rgb(40,40,44);
+      this.ell(ctx, 0, 0, 2.2, 2.2);
+      for (let i = 0; i < 5; i++) {
+        const a = i*Math.PI*2/5;
+        this.ell(ctx, Math.cos(a)*4.2, Math.sin(a)*4.2, 1.2, 1.2);
+      }
+    }
+    ctx.restore();
+  }
+
+  drawHuman(ctx, h, shX, shY, shA) {
+    ctx.fillStyle = `rgba(0,0,0,${shA})`;
+    this.ell(ctx, h.x + shX*0.5, h.y + shY*0.5 + 1, 7.5, 5.5);
+    if (h.inWater) {
+      ctx.strokeStyle = "rgba(255,255,255,0.35)";
+      ctx.lineWidth = 1;
+      const rp = (this.time*1.2) % 1.0;
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, 9 + rp*6, 0, Math.PI*2);
+      ctx.stroke();
+    }
+    ctx.save();
+    ctx.translate(h.x, h.y);
+    ctx.rotate(h.face);
+    const sp = h.speed();
+    const amp = Math.min(1, sp/60)*(h.sprint ? 5.5 : 4);
+    const sw = Math.sin(h.phase)*amp;
+    if (h.player) {
+      ctx.strokeStyle = "rgba(255,255,255,0.24)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI*2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = rgb(h.pants[0], h.pants[1], h.pants[2]);
+    this.ell(ctx, sw*0.6, -3.4, 4, 2.6); this.ell(ctx, -sw*0.6, 3.4, 4, 2.6);
+    ctx.fillStyle = rgb(28,28,32);
+    this.ell(ctx, sw+1, -3.6, 3.2, 2.2); this.ell(ctx, -sw+1, 3.6, 3.2, 2.2);
+    ctx.strokeStyle = rgb(h.shirt[0], h.shirt[1], h.shirt[2]);
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, -6.4); ctx.lineTo(-sw*0.8, -8.4);
+    ctx.moveTo(0, 6.4); ctx.lineTo(sw*0.8, 8.4);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.fillStyle = rgb(h.skin[0], h.skin[1], h.skin[2]);
+    this.ell(ctx, -sw*0.8, -8.6, 1.9, 1.9); this.ell(ctx, sw*0.8, 8.6, 1.9, 1.9);
+    ctx.fillStyle = rgb(h.shirt[0], h.shirt[1], h.shirt[2]);
+    this.ell(ctx, 0, 0, 4.7, 7.4);
+    const sc = shadeColor(h.shirt[0], h.shirt[1], h.shirt[2], 0.82);
+    ctx.fillStyle = rgb(sc[0], sc[1], sc[2]);
+    this.ell(ctx, -1.2, 0, 2.4, 5.2);
+    ctx.fillStyle = rgb(h.hair[0], h.hair[1], h.hair[2]);
+    this.ell(ctx, -0.6, 0, 4.6, 4.6);
+    ctx.fillStyle = rgb(h.skin[0], h.skin[1], h.skin[2]);
+    this.ell(ctx, 1.5, 0, 3.3, 3.9);
+    ctx.restore();
+  }
+
+  drawRagdoll(ctx, h, shX, shY, shA) {
+    const r = h.rag;
+    ctx.fillStyle = `rgba(0,0,0,${shA})`;
+    for (let i = 0; i < r.N; i++) this.ell(ctx, r.x[i]+shX*0.3, r.y[i]+shY*0.3+1, 3.5, 2.5);
+    const shirt = h.dead ? shadeColor(h.shirt[0], h.shirt[1], h.shirt[2], 0.6) : h.shirt;
+    ctx.lineWidth = 3.6;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = rgb(h.pants[0], h.pants[1], h.pants[2]);
+    ctx.beginPath();
+    ctx.moveTo(r.x[2], r.y[2]); ctx.lineTo(r.x[5], r.y[5]);
+    ctx.moveTo(r.x[2], r.y[2]); ctx.lineTo(r.x[6], r.y[6]);
+    ctx.stroke();
+    ctx.strokeStyle = rgb(shirt[0], shirt[1], shirt[2]);
+    ctx.beginPath();
+    ctx.moveTo(r.x[1], r.y[1]); ctx.lineTo(r.x[3], r.y[3]);
+    ctx.moveTo(r.x[1], r.y[1]); ctx.lineTo(r.x[4], r.y[4]);
+    ctx.stroke();
+    ctx.lineWidth = 8.5;
+    ctx.beginPath();
+    ctx.moveTo(r.x[1], r.y[1]); ctx.lineTo(r.x[2], r.y[2]);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.fillStyle = rgb(28,28,32);
+    this.ell(ctx, r.x[5], r.y[5], 3, 2.3); this.ell(ctx, r.x[6], r.y[6], 3, 2.3);
+    ctx.fillStyle = rgb(h.skin[0], h.skin[1], h.skin[2]);
+    this.ell(ctx, r.x[3], r.y[3], 2, 2); this.ell(ctx, r.x[4], r.y[4], 2, 2);
+    ctx.fillStyle = rgb(h.hair[0], h.hair[1], h.hair[2]);
+    this.ell(ctx, r.x[0], r.y[0], 4.7, 4.7);
+    ctx.fillStyle = rgb(h.skin[0], h.skin[1], h.skin[2]);
+    this.ell(ctx, r.x[0]+(r.x[0]-r.x[1])*0.12, r.y[0]+(r.y[0]-r.y[1])*0.12, 3.2, 3.2);
+    if (h.dead) {
+      ctx.fillStyle = rgb(220,40,40);
+      ctx.lineWidth = 1.6;
+      const cx = r.cx(), cy = r.cy()-14;
+      ctx.beginPath();
+      ctx.moveTo(cx-3, cy-3); ctx.lineTo(cx+3, cy+3);
+      ctx.moveTo(cx-3, cy+3); ctx.lineTo(cx+3, cy-3);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+  }
+
+  drawBubble(ctx, h) {
+    ctx.font = "bold 9px sans-serif";
+    const tw = ctx.measureText(h.speech).width;
+    const bx = h.x - tw/2.0 - 4, by = h.y - 32;
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    this.rrect(ctx, bx, by, tw+8, 14, 7);
+    ctx.fillStyle = rgb(30,30,35);
+    ctx.fillText(h.speech, bx+4, by+10.5);
+  }
+
+  drawCar(ctx, c, shX, shY, shA) {
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.rotate(c.ang);
+    const L = c.len, Wd = c.wid;
+    ctx.fillStyle = `rgba(0,0,0,${shA})`;
+    this.rrect(ctx, -L/2 + shX*0.6, -Wd/2 + shY*0.6, L, Wd, 10);
+    ctx.fillStyle = rgb(15,15,18);
+    this.rect(ctx, -L/2+6, -Wd/2-1.5, 10, 4);
+    this.rect(ctx, -L/2+6, Wd/2-2.5, 10, 4);
+    this.rect(ctx, L/2-16, -Wd/2-1.5, 10, 4);
+    this.rect(ctx, L/2-16, Wd/2-2.5, 10, 4);
+    ctx.fillStyle = rgb(c.color[0], c.color[1], c.color[2]);
+    this.rrect(ctx, -L/2, -Wd/2, L, Wd, 12);
+    const sc = shadeColor(c.color[0], c.color[1], c.color[2], 0.72);
+    ctx.fillStyle = rgb(sc[0], sc[1], sc[2]);
+    this.rrect(ctx, -15, -Wd/2+3, 27, Wd-6, 8);
+    ctx.fillStyle = "rgba(150,200,230,0.88)";
+    this.rect(ctx, 10, -Wd/2+4, 7, Wd-8);
+    this.rect(ctx, -19, -Wd/2+4, 4, Wd-8);
+    const sc2 = shadeColor(c.color[0], c.color[1], c.color[2], 1.12);
+    ctx.fillStyle = rgb(sc2[0], sc2[1], sc2[2]);
+    this.rrect(ctx, -11, -Wd/2+5, 19, Wd-10, 6);
+    ctx.fillStyle = rgb(255,250,200);
+    this.ell(ctx, L/2-3, -Wd/2+4, 3, 2.4);
+    this.ell(ctx, L/2-3, Wd/2-4, 3, 2.4);
+    ctx.fillStyle = c.braking ? rgb(255,40,40) : rgb(140,20,20);
+    this.ell(ctx, -L/2+2, -Wd/2+4, 2.6, 2.4);
+    this.ell(ctx, -L/2+2, Wd/2-4, 2.6, 2.4);
+    ctx.restore();
+  }
+
+  drawCanopies(ctx, x0, y0, x1, y1, shX, shY, shA) {
+    for (let ty = Math.max(0, y0-1); ty <= Math.min(MH-1, y1+1); ty++) {
+      for (let tx = Math.max(0, x0-1); tx <= Math.min(MW-1, x1+1); tx++) {
+        if (this.world.t[ty*MW+tx] !== T_TREE) continue;
+        const vv = this.world.var[ty*MW+tx];
+        const sway = Math.sin(this.time*1.2 + tx*0.7 + ty*0.3)*(1 + this.rain*2.5);
+        const cx = tx*TS + 16 + sway, cy = ty*TS + 14;
+        ctx.fillStyle = `rgba(0,0,0,${shA})`;
+        this.ell(ctx, cx + shX*2.2, cy + shY*2.2 + 8, 19, 13);
+        ctx.fillStyle = rgb(92,62,38);
+        this.ell(ctx, tx*TS+16, ty*TS+17, 4, 4);
+        const k = vv & 7;
+        let dark = [28+k*2, 92+k*3, 40], mid = [40+k*2, 124+k*3, 52], light = [66+k*2, 156+k*3, 70];
+        if ((vv >> 3) % 17 === 0) {
+          dark = [170,80,30]; mid = [210,120,40]; light = [235,160,60];
+        }
+        ctx.fillStyle = rgb(dark[0], dark[1], dark[2]);
+        this.ell(ctx, cx-7, cy+3, 13, 13);
+        this.ell(ctx, cx+8, cy+2, 12, 12);
+        this.ell(ctx, cx, cy-6, 14, 14);
+        ctx.fillStyle = rgb(mid[0], mid[1], mid[2]);
+        this.ell(ctx, cx-6, cy+1, 10, 10);
+        this.ell(ctx, cx+7, cy, 9, 9);
+        this.ell(ctx, cx, cy-7, 11, 11);
+        ctx.fillStyle = rgb(light[0], light[1], light[2]);
+        this.ell(ctx, cx-3, cy-8, 5, 5);
+        this.ell(ctx, cx+6, cy-2, 4, 4);
+      }
+    }
+  }
+
+  drawRoofs(ctx, vx0, vy0, vx1, vy1) {
+    for (const b of this.world.buildings) {
+      if (b.roofAlpha < 0.01) continue;
+      if (b.px > vx1 || b.px + b.pw < vx0 || b.py > vy1 || b.py + b.ph < vy0) continue;
+      ctx.globalAlpha = clamp(b.roofAlpha, 0, 1);
+      const x = b.px - 5, y = b.py - 5, w = b.pw + 10, h = b.ph - TS + 5;
+      ctx.fillStyle = "rgba(0,0,0,0.24)"; this.rect(ctx, x+5, y+5, w, h);
+      ctx.fillStyle = rgb(b.type.roof[0], b.type.roof[1], b.type.roof[2]); this.rect(ctx, x, y, w, h);
+      ctx.fillStyle = "rgba(0,0,0,0.14)";
+      for (let yy = y+12; yy < y+h; yy += 12) this.rect(ctx, x, yy, w, 1.5);
+      ctx.fillStyle = "rgba(255,255,255,0.16)"; this.rect(ctx, x, y, w, 3);
+      ctx.fillStyle = "rgba(0,0,0,0.27)"; this.rect(ctx, x, y+h-3, w, 3);
+      const sc = shadeColor(b.type.roof[0], b.type.roof[1], b.type.roof[2], 0.8);
+      ctx.fillStyle = rgb(sc[0], sc[1], sc[2]); this.rect(ctx, x+14, y+14, 26, 18);
+      ctx.fillStyle = rgb(40,40,44); this.ell(ctx, x+27, y+23, 6, 6);
+      const sc2 = shadeColor(b.type.roof[0], b.type.roof[1], b.type.roof[2], 0.88);
+      ctx.fillStyle = rgb(sc2[0], sc2[1], sc2[2]); this.rect(ctx, x+w-44, y+16, 30, 14);
+      ctx.font = "bold 20px sans-serif";
+      const lab = b.type.label.toUpperCase();
+      const lx = b.cx() - ctx.measureText(lab).width/2.0, ly = y + h/2 + 8;
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.fillText(lab, lx+1.5, ly+1.5);
+      ctx.fillStyle = b.type === BType.HOSPITAL ? rgb(200,40,40) : "rgba(255,255,255,0.92)";
+      ctx.fillText(lab, lx, ly);
+      if (b.type === BType.HOSPITAL) {
+        ctx.fillStyle = rgb(200,40,40);
+        this.rect(ctx, b.cx()-5, y+h-40, 10, 28);
+        this.rect(ctx, b.cx()-14, y+h-31, 28, 10);
+      }
+      ctx.globalAlpha = 1.0;
+    }
+  }
+
+  drawLamps(ctx, vx0, vy0, vx1, vy1, dk) {
+    for (const l of this.world.lamps) {
+      if (l[0] < vx0-20 || l[0] > vx1+20 || l[1] < vy0-20 || l[1] > vy1+20) continue;
+      ctx.fillStyle = "rgba(0,0,0,0.24)";
+      this.ell(ctx, l[0]+3, l[1]+3, 3.5, 3);
+      ctx.fillStyle = rgb(50,52,58);
+      this.ell(ctx, l[0], l[1], 3, 3);
+      ctx.fillStyle = dk > 0.25 ? rgb(255,225,140) : rgb(190,190,180);
+      this.ell(ctx, l[0], l[1], 1.8, 1.8);
+    }
+  }
+
+  drawClouds(ctx, vx0, vy0, vx1, vy1) {
+    const cover = 0.04 + this.rain*0.1;
+    ctx.fillStyle = `rgba(0,0,0,${cover})`;
+    const wmax = MW*TS + 600, hmax = MH*TS + 400;
+    for (let i = 0; i < 14; i++) {
+      const cx = ((i*777.0 + this.cloudT*(8 + i%4)) % wmax) - 300;
+      const cy = ((i*531.0) % hmax) - 200;
+      if (cx < vx0-300 || cx > vx1+300 || cy < vy0-200 || cy > vy1+200) continue;
+      this.ell(ctx, cx, cy, 260+(i%3)*60, 130+(i%4)*30);
+    }
+  }
+
+  drawGlows(ctx, vx0, vy0, vx1, vy1, dk) {
+    for (const l of this.world.lamps) {
+      if (l[0] < vx0-100 || l[0] > vx1+100 || l[1] < vy0-100 || l[1] > vy1+100) continue;
+      const grad = ctx.createRadialGradient(l[0], l[1], 0, l[0], l[1], 80);
+      grad.addColorStop(0, `rgba(255,210,120,${0.35*dk})`);
+      grad.addColorStop(1, "rgba(255,210,120,0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(l[0], l[1], 80, 0, Math.PI*2);
+      ctx.fill();
+    }
+    for (const c of this.cars) {
+      if (c.x < vx0-150 || c.x > vx1+150 || c.y < vy0-150 || c.y > vy1+150) continue;
+      const fx = c.x + c.cs*c.len/2, fy = c.y + c.sn*c.len/2;
+      const ex = fx + c.cs*120, ey = fy + c.sn*120;
+      const grad = ctx.createLinearGradient(fx, fy, ex, ey);
+      grad.addColorStop(0, `rgba(255,250,200,${0.43*dk})`);
+      grad.addColorStop(1, "rgba(255,250,200,0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(fx - c.sn*7, fy + c.cs*7);
+      ctx.lineTo(ex - c.sn*42, ey + c.cs*42);
+      ctx.lineTo(ex + c.sn*42, ey - c.cs*42);
+      ctx.lineTo(fx + c.sn*7, fy - c.cs*7);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  drawNight(ctx, W, H, dk) {
+    ctx.fillStyle = `rgba(8,12,34,${clamp(dk,0,0.9)})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  drawRain(ctx, W, H) {
+    if (this.rain < 0.08) return;
+    const n = Math.floor(this.dropX.length * clamp(this.rain, 0, 1));
+    ctx.strokeStyle = "rgba(205,220,240,0.43)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      ctx.moveTo(this.dropX[i], this.dropY[i]);
+      ctx.lineTo(this.dropX[i]-3, this.dropY[i]+14);
+    }
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.fillStyle = `rgba(60,70,90,${this.rain*0.18})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // ========================================================================
+  // HUD
+  // ========================================================================
+  panel(ctx, x, y, w, h) {
+    ctx.fillStyle = "rgba(10,14,20,0.69)";
+    this.rrect(ctx, x, y, w, h, 14);
+    ctx.strokeStyle = "rgba(255,255,255,0.18)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 14);
+    ctx.stroke();
+  }
+  text(ctx, s, x, y, c) {
+    ctx.font = "12px sans-serif";
+    ctx.fillStyle = "rgba(0,0,0,0.63)";
+    ctx.fillText(s, x+1, y+1);
+    ctx.fillStyle = c;
+    ctx.fillText(s, x, y);
+  }
+  ctext(ctx, s, cx, y, c) {
+    ctx.font = "12px sans-serif";
+    const w = ctx.measureText(s).width;
+    this.text(ctx, s, cx - w/2, y, c);
+  }
+  bar(ctx, x, y, label, v, c) {
+    ctx.font = "12px sans-serif";
+    this.text(ctx, label, x, y+11, rgb(225,230,238));
+    const bx = x + 80, bw = 140;
+    ctx.fillStyle = "rgba(255,255,255,0.12)";
+    this.rrect(ctx, bx, y, bw, 13, 6);
+    const f = clamp(v/100.0, 0, 1);
+    let cc = c;
+    if (v < 22) cc = (Math.floor(this.time*4) % 2 === 0) ? rgb(255,60,60) : c;
+    ctx.fillStyle = cc;
+    if (f > 0.01) this.rrect(ctx, bx, y, Math.max(8, bw*f), 13, 6);
+    ctx.fillStyle = "rgba(255,255,255,0.24)";
+    this.rect(ctx, bx+3, y+2, Math.max(0, bw*f - 6), 3);
+  }
+
+  drawHud(ctx, W, H) {
+    ctx.lineWidth = 1;
+    const px = 12, py = 12;
+    this.panel(ctx, px, py, 238, 192);
+    let y = py + 10;
+    this.bar(ctx, px+10, y, "Salomatlik", this.health, rgb(224,62,74)); y += 23;
+    this.bar(ctx, px+10, y, "Ochlik", this.hunger, rgb(232,164,52)); y += 23;
+    this.bar(ctx, px+10, y, "Chanqoq", this.thirst, rgb(70,150,240)); y += 23;
+    this.bar(ctx, px+10, y, "Energiya", this.energy, rgb(240,220,70)); y += 23;
+    this.bar(ctx, px+10, y, "Gigiyena", this.hygiene, rgb(90,210,200)); y += 23;
+    this.bar(ctx, px+10, y, "Kayfiyat", this.happy, rgb(240,120,200)); y += 23;
+    this.bar(ctx, px+10, y, "Kuch (sprint)", this.stamina, rgb(120,220,130));
+    ctx.font = "12px sans-serif";
+    let st = (this.sick ? "[Kasal] " : "") + (this.wet > 0.5 ? "[Ho'l] " : "") + (this.exhausted ? "[Charchagan]" : "");
+    if (st !== "") this.text(ctx, st, px+10, py+184, rgb(255,180,120));
+
+    this.panel(ctx, 12, 212, 238, 48);
+    ctx.font = "bold 13px sans-serif";
+    this.text(ctx, "Pul: " + money(this.money), 24, 232, rgb(130,235,140));
+    ctx.font = "12px sans-serif";
+    this.text(ctx, "Jismoniy: " + Math.floor(this.fitness) + "   Bilim: " + Math.floor(this.knowledge), 24, 250, rgb(215,220,230));
+
+    this.panel(ctx, W/2-130, 10, 260, 54);
+    ctx.font = "bold 26px sans-serif";
+    this.ctext(ctx, clock(this.gameMin), W/2-50, 42, rgb(255,255,255));
+    ctx.font = "12px sans-serif";
+    this.text(ctx, this.day + "-kun", W/2+6, 30, rgb(220,225,235));
+    this.text(ctx, this.weatherName(), W/2+6, 50, this.rain > 0.12 ? rgb(150,190,240) : rgb(250,220,120));
+
+    const mw = MW*2, mh = MH*2, mx = W-mw-14, my = 14;
+    this.panel(ctx, mx-6, my-6, mw+12, mh+12);
+    ctx.drawImage(this.miniMap, mx, my, mw, mh);
+    ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.lineWidth = 1;
+    const vwT = W/this.zoom/TS, vhT = H/this.zoom/TS;
+    ctx.strokeRect(mx + (this.camX/TS - vwT/2)*2, my + (this.camY/TS - vhT/2)*2, vwT*2, vhT*2);
+    ctx.fillStyle = (Math.floor(this.time*3) % 2 === 0) ? rgb(255,255,255) : rgb(255,70,70);
+    this.ell(ctx, mx + this.player.x/TS*2, my + this.player.y/TS*2, 3.2, 3.2);
+    ctx.font = "bold 9px sans-serif";
+    for (const b of this.world.buildings) {
+      ctx.fillStyle = rgb(255,255,255);
+      ctx.fillText(b.type.label.substring(0,1), mx + b.cx()/TS*2 - 3, my + b.cy()/TS*2 + 3);
+    }
+
+    const slot = 48, gap = 6, total = SHOP_ITEMS.length*(slot+gap) - gap;
+    const hx = W/2 - total/2, hy = H - slot - 30;
+    for (let i = 0; i < SHOP_ITEMS.length; i++) {
+      const sx = hx + i*(slot+gap);
+      const it = SHOP_ITEMS[i];
+      ctx.fillStyle = "rgba(10,14,20,0.69)";
+      this.rrect(ctx, sx, hy, slot, slot, 10);
+      if (this.inv[i] > 0) {
+        ctx.fillStyle = rgb(it.color[0], it.color[1], it.color[2]);
+        this.ell(ctx, sx + slot/2.0, hy + slot/2.0 - 2, 14, 14);
+        ctx.fillStyle = "rgba(255,255,255,0.31)";
+        this.ell(ctx, sx + slot/2.0 - 4, hy + slot/2.0 - 7, 4, 4);
+        ctx.font = "bold 13px sans-serif";
+        this.ctext(ctx, it.letter, sx + slot/2, hy + slot/2 + 3, rgb(20,20,25));
+        ctx.font = "12px sans-serif";
+        this.text(ctx, "x" + this.inv[i], sx + slot - 18, hy + slot - 6, rgb(255,255,255));
+      }
+      ctx.font = "bold 10px sans-serif";
+      this.text(ctx, String(i+1), sx+5, hy+12, rgb(200,205,215));
+      ctx.font = "9px sans-serif";
+      const nm = it.name.length > 9 ? it.name.substring(0,9) : it.name;
+      this.ctext(ctx, nm, sx + slot/2, hy + slot + 11, rgb(190,196,208));
+    }
+
+    if (this.promptText !== null && !this.gameOver) {
+      ctx.font = "bold 17px sans-serif";
+      const s = "[E]  " + this.promptText;
+      const w = ctx.measureText(s).width + 30;
+      this.panel(ctx, W/2 - w/2, hy - 44, w, 32);
+      this.ctext(ctx, s, W/2, hy - 22, rgb(255,240,160));
+    }
+
+    ctx.font = "bold 13px sans-serif";
+    let ty = H - 36;
+    for (let i = this.toasts.length-1; i >= 0; i--) {
+      const t = this.toasts[i];
+      const a = clamp(t.life, 0, 1);
+      const w = ctx.measureText(t.text).width + 20;
+      ctx.fillStyle = `rgba(10,14,20,${a*0.67})`;
+      this.rrect(ctx, 14, ty-17, w, 24, 10);
+      ctx.fillStyle = `rgba(240,244,250,${a})`;
+      ctx.fillText(t.text, 24, ty);
+      ty -= 28;
+    }
+
+    if (this.act !== null) {
+      if (this.act.kind === 0) {
+        ctx.fillStyle = "rgba(0,0,10,0.55)";
+        ctx.fillRect(0, 0, W, H);
+      }
+      this.panel(ctx, W/2-190, H/2+120, 380, 74);
+      ctx.font = "bold 17px sans-serif";
+      this.ctext(ctx, this.act.name + "...", W/2, H/2+146, rgb(255,255,255));
+      const f = clamp(this.act.elapsed/this.act.total, 0, 1);
+      ctx.fillStyle = "rgba(255,255,255,0.16)";
+      this.rrect(ctx, W/2-160, H/2+158, 320, 12, 6);
+      ctx.fillStyle = rgb(110,200,255);
+      this.rrect(ctx, W/2-160, H/2+158, Math.max(8, 320*f), 12, 6);
+      ctx.font = "12px sans-serif";
+      this.ctext(ctx, "E / ESC / SPACE - to'xtatish", W/2, H/2+186, rgb(200,205,215));
+    }
+
+    if (this.menu !== null) this.drawMenu(ctx, W, H);
+    if (this.debug) this.drawDebug(ctx);
+    if (this.help) this.drawHelp(ctx, W, H);
+    if (this.paused && !this.help) {
+      ctx.fillStyle = "rgba(0,0,0,0.51)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.font = "bold 26px sans-serif";
+      this.ctext(ctx, "PAUZA", W/2, H/2, rgb(255,255,255));
+      ctx.font = "12px sans-serif";
+      this.ctext(ctx, "P yoki ESC - davom etish   |   F1 - yordam", W/2, H/2+28, rgb(210,215,225));
+    }
+    if (this.gameOver) {
+      ctx.fillStyle = "rgba(40,0,0,0.67)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.font = "bold 44px sans-serif";
+      this.ctext(ctx, "HAYOT TUGADI", W/2, H/2-20, rgb(255,90,90));
+      ctx.font = "bold 17px sans-serif";
+      this.ctext(ctx, this.deathText() + "   |   Siz " + this.day + " kun yashadingiz", W/2, H/2+18, rgb(255,255,255));
+      ctx.font = "bold 13px sans-serif";
+      this.ctext(ctx, "R - qaytadan boshlash", W/2, H/2+50, rgb(230,230,235));
+    }
+  }
+
+  drawMenu(ctx, W, H) {
+    const w = 560, rowH = 40, h = 80 + this.menu.entries.length*rowH + 30;
+    const x = W/2 - w/2, y = H/2 - h/2;
+    this.panel(ctx, x, y, w, h);
+    ctx.font = "bold 26px sans-serif";
+    this.ctext(ctx, this.menu.title, W/2, y+36, rgb(255,230,140));
+    ctx.font = "12px sans-serif";
+    this.text(ctx, "Pul: " + money(this.money), x+w-100, y+24, rgb(130,235,140));
+    let ry = y + 62;
+    for (let i = 0; i < this.menu.entries.length; i++) {
+      const e = this.menu.entries[i];
+      ctx.fillStyle = "rgba(255,255,255,0.07)";
+      this.rrect(ctx, x+14, ry, w-28, rowH-4, 10);
+      ctx.font = "bold 17px sans-serif";
+      this.text(ctx, (i+1) + ")  " + e.label, x+26, ry+17, rgb(255,255,255));
+      ctx.font = "12px sans-serif";
+      this.text(ctx, e.desc, x+46, ry+32, rgb(180,190,205));
+      ry += rowH;
+    }
+    ctx.font = "12px sans-serif";
+    this.ctext(ctx, "Raqam tugmasi - tanlash   |   E / ESC - yopish", W/2, y+h-12, rgb(200,205,215));
+  }
+
+  drawDebug(ctx) {
+    ctx.font = "12px sans-serif";
+    const ls = [
+      `FPS: ${Math.floor(this.fps)}   zoom: ${this.zoom.toFixed(2)}`,
+      `Odamlar: ${this.humans.length}  Jismlar: ${this.props.length}  Mashinalar: ${this.cars.length}  Zarra: ${this.parts.length}`,
+      `Pos: ${Math.floor(this.player.x)}, ${Math.floor(this.player.y)}  tezlik: ${Math.floor(this.player.speed())}`,
+      `Yomg'ir: ${this.rain.toFixed(2)}  Soat: ${this.hour().toFixed(2)}  Qorong'ilik: ${this.darkness().toFixed(2)}`,
+    ];
+    for (let i = 0; i < ls.length; i++) this.text(ctx, ls[i], 14, 290 + i*15, rgb(255,255,140));
+  }
+
+  drawHelp(ctx, W, H) {
+    const ls = [
+      "BOSHQARUV",
+      "W A S D / strelkalar  -  yurish",
+      "SHIFT  -  yugurish (kuch sarflaydi)",
+      "E  -  harakat qilish / gaplashish / to'xtatish",
+      "F  -  tepish / itarish (quti, bochka, to'p)",
+      "1 - 8  -  sumkadagi narsani ishlatish (menyuda - tanlash)",
+      "L  -  chiroq    M  -  ovoz    P  -  pauza",
+      "+ / -  -  masshtab    F5 / F9  -  saqlash / yuklash",
+      "",
+      "MAQSAD: ochlik, chanqoq, energiya va gigiyenani saqlang,",
+      "ishlab pul toping, sport qiling, bilim oling.",
+      "Yo'lni zebradan o'ting - mashinalar sirpanchiq yo'lda",
+      "tez to'xtay olmaydi, ba'zi haydovchilar esa beparvo!",
+    ];
+    const w = 560, h = ls.length*22 + 40;
+    const x = W/2 - w/2, y = H/2 - h/2;
+    this.panel(ctx, x, y, w, h);
+    for (let i = 0; i < ls.length; i++) {
+      ctx.font = i === 0 ? "bold 17px sans-serif" : "bold 13px sans-serif";
+      this.text(ctx, ls[i], x+24, y+36+i*22, i === 0 ? rgb(255,230,140) : rgb(255,255,255));
+    }
+  }
+}
+
+// rgb helper
+function rgb(r, g, b, a) {
+  if (a !== undefined) return `rgba(${r|0},${g|0},${b|0},${a})`;
+  return `rgb(${r|0},${g|0},${b|0})`;
+}
+
+// ============================================================================
+// MAIN LOOP
+// ============================================================================
+let canvas, ctx, game, audio;
+let last = 0;
+let rafId = null;
+
+// Key mapping: use e.code (modern) + e.keyCode (legacy) for compatibility
+const KEY_MAP = {
+  "KeyW": 87, "KeyA": 65, "KeyS": 83, "KeyD": 68,
+  "ArrowUp": 38, "ArrowDown": 40, "ArrowLeft": 37, "ArrowRight": 39,
+  "ShiftLeft": 16, "ShiftRight": 16,
+  "Space": 32, "KeyE": 69, "KeyF": 70, "KeyL": 76, "KeyM": 77,
+  "KeyP": 80, "KeyR": 82, "Escape": 27,
+  "Digit1": 49, "Digit2": 50, "Digit3": 51, "Digit4": 52,
+  "Digit5": 53, "Digit6": 54, "Digit7": 55, "Digit8": 56, "Digit9": 57,
+  "Equal": 61, "NumpadAdd": 107, "Minus": 45, "NumpadSubtract": 109,
+  "F1": 112, "F3": 114, "F5": 116, "F9": 120,
+};
+
+function getGameKeyCode(e) {
+  // Prefer e.code; fall back to e.keyCode
+  if (e.code && KEY_MAP[e.code] !== undefined) return KEY_MAP[e.code];
+  if (e.keyCode !== undefined) return e.keyCode;
+  return 0;
+}
+
+function init() {
+  canvas = document.getElementById("hayot-canvas");
+  ctx = canvas.getContext("2d");
+  resizeCanvas();
+
+  // Create audio AFTER user gesture (click) to satisfy autoplay policy
+  audio = new AudioSys(false);
+  game = new Game(audio);
+
+  window.addEventListener("keydown", (e) => {
+    const code = getGameKeyCode(e);
+    if (code !== 0) game.keyDown(code);
+    // Only prevent default for keys that would scroll/page-navigate
+    // Do NOT preventDefault for WASD, digits, letters - they must not break input
+    const shouldPrevent = (
+      e.code === "Space" ||
+      e.key === "ArrowUp" || e.key === "ArrowDown" ||
+      e.key === "ArrowLeft" || e.key === "ArrowRight"
+    );
+    if (shouldPrevent) e.preventDefault();
+  });
+  window.addEventListener("keyup", (e) => {
+    const code = getGameKeyCode(e);
+    if (code !== 0) game.keyUp(code);
+  });
+  window.addEventListener("blur", () => { game.clearKeys(); });
+
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    game.zoomBy(-e.deltaY * 0.001);
+  }, { passive: false });
+
+  window.addEventListener("resize", resizeCanvas);
+
+  // Start audio context (user gesture = click on this button)
+  if (audio) audio.init();
+
+  document.getElementById("splash").classList.add("hidden");
+  document.getElementById("splash").style.display = "none";
+
+  last = performance.now();
+  rafId = requestAnimationFrame(loop);
+}
+
+function resizeCanvas() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+
+function loop(now) {
+  const dt = (now - last) / 1000.0;
+  last = now;
+  if (game.restartRequested) {
+    game = new Game(audio);
+    game.restartRequested = false;
+  }
+  game.update(dt);
+  game.render(ctx, canvas.width, canvas.height);
+  rafId = requestAnimationFrame(loop);
+}
+
+document.getElementById("start-btn").addEventListener("click", () => {
+  init();
+});
+
+</script>
 </body>
-
 </html>
