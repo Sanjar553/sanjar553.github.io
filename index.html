@@ -35,11 +35,131 @@
 </style>
 </head>
 <body>
+<!-- ===== Mobil touch boshqaruv (faqat telefon/planshet) ===== -->
+<style>
+  #mtc{
+    position:fixed; inset:0; z-index:9999;
+    display:none;
+    pointer-events:none;                 /* bo'sh joylar sahifani to'smaydi */
+    box-sizing:border-box;
+    grid-template-rows:auto 1fr auto;
+    gap:10px;
+    padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right))
+             calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+    user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+  }
+  #mtc.mtc-show{ display:grid; }
+  #mtc *{ box-sizing:border-box; }
+
+  #mtc .mtc-top{ display:flex; justify-content:center; }
+  #mtc .mtc-mid{ display:flex; align-items:center; justify-content:space-between; min-height:0; }
+  #mtc .mtc-bot{ display:flex; justify-content:center; }
+
+  #mtc .mtc-btn{
+    pointer-events:auto;
+    display:flex; align-items:center; justify-content:center;
+    font:700 18px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    color:#e8eefb; background:#232a35;
+    border:1px solid #3a4553; border-radius:14px;
+    box-shadow:0 2px 0 rgba(0,0,0,.5);
+    touch-action:none; -webkit-tap-highlight-color:transparent;
+    transition:background .07s, transform .07s, box-shadow .07s;
+  }
+  #mtc .mtc-btn.mtc-on{
+    background:#4a9eff; border-color:#4a9eff; color:#06131f;
+    transform:translateY(1px); box-shadow:none;
+  }
+
+  /* P — tepa o'rtasi */
+  #mtc .mtc-p{
+    width:clamp(56px,16vw,72px); height:clamp(56px,16vw,72px);
+    border-radius:50%; font-size:20px;
+  }
+
+  /* F / E — o'ng tomon */
+  #mtc .mtc-side{ display:flex; flex-direction:column; gap:14px; }
+  #mtc .mtc-side .mtc-btn{
+    width:clamp(58px,17vw,78px); height:clamp(58px,17vw,78px);
+    border-radius:50%; font-size:20px;
+  }
+
+  /* 1..9 — pastki o'rta */
+  #mtc .mtc-num{
+    pointer-events:auto;
+    display:grid; grid-template-columns:repeat(3,1fr); gap:8px;
+    padding:10px; border-radius:18px;
+    background:rgba(255,255,255,.05); border:1px solid #262c36;
+  }
+  #mtc .mtc-num .mtc-btn{
+    width:clamp(46px,14vw,64px); height:clamp(46px,14vw,64px); font-size:17px;
+  }
+
+  /* WASD joystik — chap o'rta */
+  #mtc .mtc-joy{
+    pointer-events:auto; position:relative;
+    width:clamp(112px,34vw,164px); aspect-ratio:1/1;
+    border-radius:50%; border:2px solid #333c4a;
+    background:radial-gradient(circle at 50% 42%,#242c38,#151a21 72%);
+    display:flex; align-items:center; justify-content:center;
+    touch-action:none; -webkit-tap-highlight-color:transparent;
+  }
+  #mtc .mtc-knob{
+    width:42%; height:42%; border-radius:50%;
+    background:#4a9eff; box-shadow:0 4px 14px rgba(74,158,255,.35);
+    pointer-events:none; transition:transform .12s ease-out;
+  }
+  #mtc .mtc-lbl{
+    position:absolute; font:700 11px/1 system-ui,sans-serif;
+    color:#7d8798; pointer-events:none;
+  }
+  #mtc .mtc-lbl.u{ top:6px;   left:50%; transform:translateX(-50%); }
+  #mtc .mtc-lbl.d{ bottom:6px;left:50%; transform:translateX(-50%); }
+  #mtc .mtc-lbl.l{ left:8px;  top:50%;  transform:translateY(-50%); }
+  #mtc .mtc-lbl.r{ right:8px; top:50%;  transform:translateY(-50%); }
+</style>
+
+<div id="mtc" aria-hidden="true">
+  <!-- tepa: P -->
+  <div class="mtc-top">
+    <button class="mtc-btn mtc-p" type="button" data-key="p">P</button>
+  </div>
+
+  <!-- o'rta: joystik (chap) + F/E (o'ng) -->
+  <div class="mtc-mid">
+    <div class="mtc-joy" id="mtcJoy">
+      <span class="mtc-lbl u">W</span>
+      <span class="mtc-lbl l">A</span>
+      <span class="mtc-lbl r">D</span>
+      <span class="mtc-lbl d">S</span>
+      <div class="mtc-knob" id="mtcKnob"></div>
+    </div>
+
+    <div class="mtc-side">
+      <button class="mtc-btn" type="button" data-key="f">F</button>
+      <button class="mtc-btn" type="button" data-key="e">E</button>
+    </div>
+  </div>
+
+  <!-- past: 1..9 -->
+  <div class="mtc-bot">
+    <div class="mtc-num">
+      <button class="mtc-btn" type="button" data-key="1">1</button>
+      <button class="mtc-btn" type="button" data-key="2">2</button>
+      <button class="mtc-btn" type="button" data-key="3">3</button>
+      <button class="mtc-btn" type="button" data-key="4">4</button>
+      <button class="mtc-btn" type="button" data-key="5">5</button>
+      <button class="mtc-btn" type="button" data-key="6">6</button>
+      <button class="mtc-btn" type="button" data-key="7">7</button>
+      <button class="mtc-btn" type="button" data-key="8">8</button>
+      <button class="mtc-btn" type="button" data-key="9">9</button>
+    </div>
+  </div>
+</div>
 <div id="splash">
   <h1>TheWorld</h1>
   <p>Realistik 2D hayot simulyatori - Sanjar Ozodov tomonidan</p>
-  <p>Anig'i bilan 3188 qator</p>
-  <button id="start-btn">Boshlash</button>
+  <p></p>
+  <button id="start-btn">Start</button>
 </div>
 <canvas id="hayot-canvas"></canvas>
 
@@ -3182,7 +3302,169 @@ function loop(now) {
 document.getElementById("start-btn").addEventListener("click", () => {
   init();
 });
+(function () {
+  'use strict';
 
+  var root = document.getElementById('mtc');
+  if (!root) return;
+
+  /* ---------- 1. Faqat telefon/planshetda ko'rsatish ---------- */
+  // Test qilish uchun: sahifa manziliga ?touch=1 qo'shsangiz, desktop'da ham chiqadi
+  var forceTouch = /[?&]touch=1(&|$)/.test(location.search);
+  var isTouch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+
+  if (!forceTouch && !isTouch) {
+    root.parentNode.removeChild(root);   // desktop: umuman qolmaydi
+    return;
+  }
+  root.classList.add('mtc-show');
+
+  /* ---------- 2. Klaviatura event'ini yuborish ---------- */
+  var down = Object.create(null);        // hozir bosilib turgan tugmalar
+
+  function keyInfo(k) {
+    if (/^[0-9]$/.test(k)) return { code: 'Digit' + k, keyCode: 48 + (+k) };
+    return { code: 'Key' + k.toUpperCase(), keyCode: k.toUpperCase().charCodeAt(0) };
+  }
+
+  function fire(type, k) {
+    var info = keyInfo(k);
+    var ev = new KeyboardEvent(type, {
+      key: k,
+      code: info.code,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window
+    });
+    // Ba'zi kutubxonalar eski keyCode/which ni o'qiydi
+    try {
+      Object.defineProperty(ev, 'keyCode', { get: function () { return info.keyCode; } });
+      Object.defineProperty(ev, 'which',   { get: function () { return info.keyCode; } });
+    } catch (_) {}
+
+    var target = document.activeElement || document.body || document;
+    target.dispatchEvent(ev);
+  }
+
+  function press(k) {
+    if (down[k]) return;
+    down[k] = true;
+    fire('keydown', k);
+  }
+
+  function release(k) {
+    if (!down[k]) return;
+    down[k] = false;
+    fire('keyup', k);
+  }
+
+  /* ---------- 3. Oddiy tugmalar: P, F, E, 1..9 ---------- */
+  var btns = root.querySelectorAll('[data-key]');
+  for (var i = 0; i < btns.length; i++) {
+    (function (el) {
+      var k = el.getAttribute('data-key');
+
+      function on(e) {
+        e.preventDefault();
+        if (el.setPointerCapture && e.pointerId != null) {
+          try { el.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+        el.classList.add('mtc-on');
+        press(k);
+      }
+      function off(e) {
+        if (e) e.preventDefault();
+        el.classList.remove('mtc-on');
+        release(k);
+      }
+
+      el.addEventListener('pointerdown', on);
+      el.addEventListener('pointerup', off);
+      el.addEventListener('pointercancel', off);
+      el.addEventListener('lostpointercapture', off);
+      el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    })(btns[i]);
+  }
+
+  /* ---------- 4. WASD joystik ---------- */
+  var joy  = document.getElementById('mtcJoy');
+  var knob = document.getElementById('mtcKnob');
+  var joyId = null;
+  var dirs = [];                          // hozir faol yo'nalishlar
+
+  function setDirs(next) {
+    dirs.forEach(function (k) { if (next.indexOf(k) < 0) release(k); });
+    next.forEach(function (k) { if (dirs.indexOf(k) < 0) press(k); });
+    dirs = next;
+  }
+
+  function joyMove(e) {
+    var r  = joy.getBoundingClientRect();
+    var cx = r.left + r.width  / 2;
+    var cy = r.top  + r.height / 2;
+    var dx = e.clientX - cx;
+    var dy = e.clientY - cy;
+
+    var max = r.width / 2 - knob.offsetWidth / 2 - 4;
+    var d = Math.sqrt(dx * dx + dy * dy);
+    if (d > max && d > 0) { dx = dx / d * max; dy = dy / d * max; }
+
+    knob.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+
+    var dz = max * 0.35;                  // dead-zone
+    var n = [];
+    if (dy < -dz) n.push('w');
+    if (dy >  dz) n.push('s');
+    if (dx < -dz) n.push('a');
+    if (dx >  dz) n.push('d');
+    setDirs(n);
+  }
+
+  joy.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    if (joyId !== null) return;
+    joyId = e.pointerId;
+    try { joy.setPointerCapture(e.pointerId); } catch (_) {}
+    knob.style.transition = 'none';
+    joyMove(e);
+  });
+
+  joy.addEventListener('pointermove', function (e) {
+    if (e.pointerId !== joyId) return;
+    e.preventDefault();
+    joyMove(e);
+  });
+
+  function joyEnd(e) {
+    if (e.pointerId !== joyId) return;
+    joyId = null;
+    setDirs([]);
+    knob.style.transition = '';
+    knob.style.transform  = '';
+  }
+
+  joy.addEventListener('pointerup', joyEnd);
+  joy.addEventListener('pointercancel', joyEnd);
+  joy.addEventListener('lostpointercapture', joyEnd);
+  joy.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  /* ---------- 5. "Yopishib qolgan" tugmalarning oldini olish ---------- */
+  function releaseAll() {
+    Object.keys(down).forEach(function (k) { if (down[k]) release(k); });
+    dirs = [];
+    joyId = null;
+    knob.style.transition = '';
+    knob.style.transform  = '';
+    var on = root.querySelectorAll('.mtc-on');
+    for (var j = 0; j < on.length; j++) on[j].classList.remove('mtc-on');
+  }
+  window.addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) releaseAll();
+  });
+
+})();
 </script>
 </body>
 </html>
